@@ -1,0 +1,930 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>台北宅地圖</title>
+<meta name="robots" content="noindex, nofollow"><!-- 測試階段：請搜尋引擎不要收錄 -->
+<meta name="theme-color" content="#7E5F9C">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* 版面：上方標題＋篩選列，中間地圖，下方店家清單（手機優先；寬螢幕時清單在左側） */
+:root{
+  --lavender:#CBC9F5;   /* 簡報底色 */
+  --purple:#7E5F9C;     /* 主色 */
+  --purple-ink:#4A3866; /* 深色文字 */
+  --paper:#FFFFFF;
+  --mist:#F3F1FC;       /* 淡紫灰底 */
+  --line:#E2DEF2;
+  --muted:#857C99;
+  --you:#E8577E;        /* 「我的位置」 */
+  --font:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:var(--font);color:var(--purple-ink);background:var(--lavender);display:flex;flex-direction:column;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--purple);outline-offset:2px}
+
+header{background:var(--paper);border-bottom:2px solid var(--purple-ink);padding:10px max(16px,env(safe-area-inset-left)) 10px max(16px,env(safe-area-inset-right));padding-top:max(10px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:10px;z-index:500}
+.top{display:flex;align-items:center;gap:10px}
+h1{font-size:20px;margin:0;font-weight:700;color:var(--purple);letter-spacing:.04em;flex:1}
+h1 small{font-size:12px;color:var(--muted);font-weight:500;letter-spacing:0;margin-left:6px}
+.locbtn{border:2px solid var(--purple-ink);background:var(--paper);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.locbtn.on{background:var(--purple);color:#fff;border-color:var(--purple)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--you);box-shadow:0 0 0 3px #E8577E33}
+
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1.5px solid var(--line);background:var(--mist);border-radius:999px;padding:5px 12px;font-size:13px;display:flex;align-items:center;gap:6px}
+.chip .sw{width:10px;height:10px;border-radius:50%}
+.chip .n{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.chip[aria-pressed="true"]{border-color:var(--purple);background:var(--purple);color:#fff}
+.chip[aria-pressed="true"] .n{color:#E9E2F5}
+
+.status{font-size:12px;color:var(--muted);min-height:1em}
+.status b{color:var(--you);font-weight:500}
+
+main{flex:1;position:relative;min-height:0}
+#map{position:absolute;inset:0;background:var(--mist)}
+
+.presets{position:absolute;right:max(12px,env(safe-area-inset-right));top:12px;z-index:450;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.presets[hidden]{display:none}
+.presets .tip{background:var(--purple-ink);color:#fff;font-size:12px;padding:6px 10px;border-radius:10px;max-width:220px}
+.presets button{border:1.5px solid var(--purple-ink);background:var(--paper);border-radius:10px;padding:5px 10px;font-size:12px}
+
+/* 店家清單 */
+#sheet{position:absolute;left:0;right:0;bottom:0;z-index:460;background:var(--paper);border-top:2px solid var(--purple-ink);border-radius:18px 18px 0 0;max-height:46%;display:flex;flex-direction:column;transition:max-height .25s ease}
+#sheet.collapsed{max-height:64px}
+.handle{border:0;background:none;padding:8px max(16px,env(safe-area-inset-left)) 6px;display:flex;align-items:center;gap:8px;width:100%;text-align:left}
+.handle::before{content:"";position:absolute;left:50%;top:6px;width:36px;height:4px;border-radius:2px;background:var(--line);transform:translateX(-50%)}
+.handle h2{margin:6px 0 0;font-size:15px;flex:1}
+.handle span{font-size:12px;color:var(--muted);margin-top:6px}
+#list{list-style:none;margin:0;padding:0 max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overflow-y:auto}
+#list li{border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:36px 1fr auto;gap:10px;align-items:center;width:100%;border:0;background:none;text-align:left;padding:10px 0}
+.row .name{font-weight:700;font-size:14px;display:block}
+.row .where{font-size:12px;color:var(--muted);display:block;margin-top:2px}
+.row .dist{font-size:13px;font-weight:500;color:var(--purple);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.row .dist small{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.empty{padding:16px 0;color:var(--muted);font-size:13px}
+
+/* 店家 logo 圓框（地圖圖標與清單共用）：外框＝分類顏色 */
+.badge{width:36px;height:36px;border-radius:50%;border:3px solid var(--c);background:#fff;overflow:hidden;display:grid;place-items:center;font-weight:700;font-size:14px;color:var(--c)}
+.badge img{width:100%;height:100%;object-fit:contain}
+
+/* 地圖圖標：分類顏色水滴外框＋中間店家 logo */
+/* 白底水滴＋分類顏色外框（--c） */
+.pin{width:40px;height:40px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#fff;border:3px solid var(--c);display:grid;place-items:center;box-shadow:0 2px 4px rgba(74,56,102,.3)}
+.pin-in{width:28px;height:28px;border-radius:50%;background:#fff;transform:rotate(45deg);overflow:hidden;display:grid;place-items:center;font-weight:700;font-size:14px;color:var(--c)}
+.leaflet-container .leaflet-marker-pane .pin-in img{width:100%;height:100%;object-fit:contain;display:block}
+.pin-count{position:absolute;right:-6px;top:-8px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--purple-ink);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;border:2px solid #fff}
+
+/* 大樓／地下街範圍名稱 */
+.area-label{position:absolute;transform:translate(-50%,16px);white-space:nowrap;font-size:16px;font-weight:500;color:var(--purple);text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 6px #fff;pointer-events:none}
+.zoom-far .area-label{display:none}
+
+.me{width:18px;height:18px;border-radius:50%;background:var(--you);border:3px solid #fff;box-shadow:0 0 0 2px var(--you),0 0 0 8px #E8577E33}
+.leaflet-container{font-family:var(--font)}
+
+/* 店家資訊視窗 */
+.leaflet-popup-content-wrapper{border-radius:16px;border:2px solid var(--purple-ink);box-shadow:0 3px 0 var(--purple-ink)}
+.leaflet-popup-content{margin:16px 18px;width:260px!important}
+.pop h3{margin:0 0 8px;font-size:17px;color:var(--purple-ink);line-height:1.35}
+.pop + .pop{border-top:1px dashed var(--line);margin-top:14px;padding-top:14px}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
+.tag{font-size:12px;padding:3px 10px;border-radius:999px;color:#fff;font-weight:500}
+.tag.none{background:var(--line);color:var(--muted)}
+.loc{font-size:14px;font-weight:700;color:var(--purple);margin:0 0 12px}
+.meta{font-size:13px;color:var(--muted);margin:0 0 8px;line-height:1.6}
+.photo{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:6px;margin:4px 0 10px;background:var(--mist)}
+.go{display:inline-block;margin-top:4px;background:var(--purple);color:#fff!important;text-decoration:none;border-radius:999px;padding:7px 16px;font-size:13px;font-weight:700}
+.go small{opacity:.85;font-weight:400;margin-left:4px}
+.pop-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.pop-actions .go{margin-top:0}
+.tourbtn{border:2px solid var(--you);background:#fff;color:var(--you);border-radius:999px;padding:5px 14px;font-size:13px;font-weight:700}
+.tourbtn.on{background:var(--you);color:#fff}
+
+/* 清單／我的巡禮 分頁 */
+#sheet{overflow:hidden}
+.tabs{display:flex;gap:6px;padding:0 max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left))}
+.tab{flex:1;border:1.5px solid var(--line);background:var(--mist);border-radius:999px;padding:6px 10px;font-size:13px;font-weight:500}
+.tab[aria-selected="true"]{background:var(--purple);border-color:var(--purple);color:#fff}
+.tab .n{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:9px;background:var(--you);color:#fff;font-size:11px;line-height:18px}
+.tab .n:empty{display:none}
+
+/* 清單每列右側的「加入巡禮」按鈕 */
+#list li:not(.empty){display:flex;align-items:center;gap:8px}
+#list .row{flex:1;min-width:0}
+.addbtn{flex:none;width:32px;height:32px;border-radius:50%;border:2px solid var(--you);background:#fff;color:var(--you);font-size:16px;font-weight:700;line-height:1;padding:0}
+.addbtn.on{background:var(--you);color:#fff}
+
+/* 我的巡禮面板 */
+#tourPanel{overflow-y:auto;padding:0 max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#tourPanel[hidden],#list[hidden]{display:none}
+.tour-sum{font-size:13px;color:var(--muted);margin:2px 0 8px}
+.tour-sum b{color:var(--purple-ink)}
+#tourList{list-style:none;margin:0;padding:0}
+.stop{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
+.stop .num{width:26px;height:26px;border-radius:50%;background:var(--you);color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center}
+.stop-name{border:0;background:none;text-align:left;padding:0;min-width:0}
+.stop-name b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stop-name span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.stop-ops{display:flex;gap:4px}
+.stop-ops button{width:28px;height:28px;border-radius:8px;border:1.5px solid var(--line);background:var(--mist);font-size:13px;padding:0}
+.stop-ops button:disabled{opacity:.35;cursor:default}
+.tour-presets{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.tour-presets:empty{display:none}
+.preset{border:2px dashed var(--purple);background:var(--mist);color:var(--purple);border-radius:12px;padding:8px 12px;font-size:13px;font-weight:700;text-align:left}
+.preset small{display:block;font-weight:400;color:var(--muted);font-size:11px;margin-top:2px}
+.preset:disabled{border-style:solid;opacity:.55;cursor:default}
+.tour-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.tour-actions button{border:2px solid var(--purple-ink);background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:500}
+.tour-actions button:disabled{opacity:.4;cursor:default}
+.tour-h{font-size:14px;margin:4px 0 8px}
+.tour-h[hidden]{display:none}
+.itin-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.itin{display:grid;grid-template-columns:48px 1fr;gap:8px;align-items:start;font-size:13px;line-height:1.8;background:var(--mist);border-radius:12px;padding:8px 10px}
+.itin-k{font-size:11px;font-weight:700;color:#fff;background:var(--you);border-radius:999px;text-align:center;line-height:20px;margin-top:2px}
+.itin.under .itin-k{background:var(--purple)}
+.itin b{color:var(--purple)}
+.itin-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.itin-btns .go{margin-top:0}
+.num-s{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--you);color:#fff;font-size:11px;font-weight:700;margin-right:3px;vertical-align:1px;line-height:1}
+
+/* 巡禮路線經過的地下街出口 */
+.exit-tag{position:absolute;transform:translate(-50%,-50%);background:var(--purple);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px;border:1.5px solid #fff;white-space:nowrap;pointer-events:none}
+.tour-note{font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.6}
+
+/* 地圖圖標左上角的巡禮順序 */
+.pin-tour{position:absolute;left:-10px;top:-8px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--you);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;border:2px solid #fff;white-space:nowrap}
+
+@media (prefers-reduced-motion:reduce){#sheet{transition:none}}
+@media (min-width:900px){
+  #sheet{left:16px;right:auto;bottom:16px;top:16px;width:340px;max-height:none;border:2px solid var(--purple-ink);border-radius:18px;box-shadow:0 3px 0 var(--purple-ink)}
+  #sheet.collapsed{max-height:none}
+  .handle::before{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>台北宅地圖<small>宅店巡禮</small></h1>
+    <button class="locbtn" id="locate" type="button"><span class="dot"></span><span id="locLabel">定位我的位置</span></button>
+  </div>
+  <div class="chips" id="chips" role="group" aria-label="店家類型篩選"></div>
+  <div class="status" id="status"></div>
+</header>
+<main>
+  <div id="map" role="application" aria-label="店家地圖"></div>
+  <div class="presets" id="presets" hidden>
+    <div class="tip">無法取得定位。請直接點地圖設定你的位置，或選一個地點：</div>
+    <button type="button" data-lat="25.0478" data-lng="121.5170">台北車站</button>
+    <button type="button" data-lat="25.0421" data-lng="121.5081">西門站</button>
+    <button type="button" data-lat="25.0452" data-lng="121.5306">三創（華山）</button>
+  </div>
+  <section id="sheet" aria-label="店家清單">
+    <button class="handle" id="handle" type="button" aria-expanded="true"><h2 id="listTitle">附近店家</h2><span id="listHint">依距離排序</span></button>
+    <div class="tabs" role="tablist" aria-label="清單切換">
+      <button class="tab" type="button" role="tab" data-tab="shops" aria-selected="true">店家</button>
+      <button class="tab" type="button" role="tab" data-tab="tour" aria-selected="false">我的巡禮<span class="n" id="tourCount"></span></button>
+    </div>
+    <ul id="list"></ul>
+    <div id="tourPanel" hidden>
+      <p class="tour-sum" id="tourSum"></p>
+      <div class="tour-presets" id="tourPresets"></div>
+      <ol id="tourList"></ol>
+      <div class="tour-actions">
+        <button type="button" id="tourOptimize">幫我排最順路線</button>
+        <button type="button" id="tourClear">清空</button>
+      </div>
+      <h3 class="tour-h" id="tourStepsTitle" hidden>怎麼走</h3>
+      <ol class="itin-list" id="tourSteps"></ol>
+      <p class="tour-note" id="tourNote"></p>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ======================== 設定區 ======================== */
+
+/* 地圖底圖：CARTO key 貼在引號裡。留空時改用 OpenStreetMap 官方底圖。 */
+const CARTO_KEY = "cb1_54kj_1_c8ccde717c6ad18d45114bb3";
+
+/* 之後要直接讀 Google 試算表：把各工作表「發布到網路」的 CSV 網址貼上。
+   全部留空時，使用下方 EMBEDDED_DATA 的資料。 */
+const SHEET_CSV = {
+  shops: "",
+  shop_categories: "",
+  categories: "",
+  exits: "",
+  areas: ""
+};
+
+const WALK_M_PER_MIN = 75;         // 估算步行時間：每分鐘走幾公尺
+const AREA_CIRCLE_DEFAULT = "#9C97F0"; // 範圍圓圈的預設顏色
+const AREA_CIRCLE_OPACITY = 0.3;   // 範圍圓圈透明度（0 透明 ～ 1 不透明）
+const AREA_LABEL_MIN_ZOOM = 15;    // 地圖縮小到這個層級以下時，隱藏範圍名稱
+const ROUTE_COLOR = "#E8577E";     // 宅店巡禮：地面路段（虛線）顏色
+const ROUTE_UNDER_COLOR = "#7E5F9C"; // 宅店巡禮：地下街路段（實線）顏色
+const ROUTE_DETOUR = 1.3;          // 宅店巡禮：直線距離 × 這個倍數 ≈ 實際步行距離（估算用）
+const NAV_MAX_STOPS = 4;           // 宅店巡禮：Google 地圖每段最多幾站（手機版最多 3 個中途站＋1 個終點）
+/* 宅店巡禮的預設模板：按一下就把該區域所有店家加入巡禮（沿地下街走廊排好順序）。
+   要新增模板就多加一行，例如 {label:"台北地下街 Z區巡禮", area_id:"taipei_mall_Z"} */
+const TOUR_PRESETS = [
+  {label: "台北地下街 Y區巡禮", area_id: "taipei_mall_Y"}
+];
+
+/* ---------- 資料（一筆一行，可直接修改） ----------
+   categories：color＝該類型的圖標外框與標籤顏色
+   areas：center_lat / center_lng / radius_m 留 null 時自動依店家位置計算圓圈；
+          circle_color 留 null 用預設色；show_circle 設 false 不畫圓圈（例如西門町）；
+          nav_address＝「帶我去」要導航的地址或地點名稱（填了就優先用它）；
+          circle_area＝把這個區域的店家併進另一個區域的圓圈（例如信義 A11、att → xinyi）
+   shops：logo＝店家 logo 圖檔路徑或網址；photo＝店家照片路徑或網址；
+          nav_address＝個別店家的導航地址（比 areas 的優先） */
+const EMBEDDED_DATA = {
+  "categories": [
+    {"category_id": "anime_goods", "name_zh": "動漫周邊", "color": "#F2C200"},
+    {"category_id": "figure", "name_zh": "模型公仔", "color": "#FF9224"},
+    {"category_id": "game", "name_zh": "遊戲", "color": "#657FE6"},
+    {"category_id": "card", "name_zh": "卡牌", "color": "#C9A227"},
+    {"category_id": "manga", "name_zh": "漫畫書籍", "color": "#5B5B5B"},
+    {"category_id": "gacha", "name_zh": "扭蛋娃娃機", "color": "#D35BA5"},
+    {"category_id": "cosplay", "name_zh": "Cosplay", "color": "#6C8EBF"},
+    {"category_id": "ita-bag", "name_zh": "痛包", "color": "#F75000"},
+    {"category_id": "Oshikatsu", "name_zh": "推活", "color": "#FFAAD5"},
+    {"category_id": "game_goods", "name_zh": "遊戲周邊", "color": "#8A9A3B"},
+    {"category_id": "Buying service", "name_zh": "二手周邊", "color": "#3FA7D6"},
+    {"category_id": "pop-up shop", "name_zh": "快閃店", "color": "#9B6FD6"},
+    {"category_id": "Ichiban Kuji", "name_zh": "一番賞", "color": "#D9483B"}
+  ],
+  "areas": [
+    {"area_id": "taipei_mall_Y", "name_zh": "台北地下街 Y區", "location_type": "underground", "show_circle": true, "center_lat": null, "center_lng": null, "radius_m": null, "circle_color": null, "nav_address": ""},
+    {"area_id": "ximending", "name_zh": "西門町", "location_type": "street", "show_circle": false, "center_lat": null, "center_lng": null, "radius_m": null, "circle_color": null, "nav_address": ""},
+    {"area_id": "syntrend", "name_zh": "三創生活園區", "logo": "P-S.png", "location_type": "building", "show_circle": true, "center_lat": null, "center_lng": null, "radius_m": null, "circle_color": null, "nav_address": "100臺北市中正區梅花里市民大道三段2號三創生活園區"},
+    {"area_id": "taipei_mall_Z", "name_zh": "台北地下街 Z區", "location_type": "underground", "show_circle": true, "center_lat": null, "center_lng": null, "radius_m": null, "circle_color": null, "nav_address": ""},
+    {"area_id": "eslite_Wuchang", "name_zh": "誠品生活武昌", "logo": "P-E.jpg", "location_type": "building", "show_circle": true, "center_lat": null, "center_lng": null, "radius_m": null, "circle_color": null, "nav_address": ""},
+    {"area_id": "Xinyi_A11", "name_zh": "信義商圈A11", "logo": "Xinyi_A11.jpg", "location_type": "building", "show_circle": false, "circle_area": "xinyi", "center_lat": null, "center_lng": null, "radius_m": null, "circle_color": null, "nav_address": ""},
+    {"area_id": "Xinyi_ATT", "name_zh": "信義商圈", "location_type": "building", "show_circle": false, "circle_area": "xinyi", "center_lat": null, "center_lng": null, "radius_m": null, "circle_color": null, "nav_address": ""},
+    {"area_id": "xinyi", "name_zh": "信義商圈",  "location_type": "district", "show_circle": true, "center_lat": null, "center_lng": null, "radius_m": null, "circle_color": null, "nav_address": ""}
+  ],
+  "shops": [
+    {"shop_id": "TM-Y-011", "name": "MUSE木棉花", "logo": "L-TM-Y-011.jpg", "photo": "P-TM-Y-011.jpg", "location_type": "underground", "area_id": "taipei_mall_Y", "shop_number": "11", "exit_id": "Y25", "floor": null, "lat": 25.0505291403635, "lng": 121.511216741443, "address": null, "nav_address": "", "opening_hours": "週日~週四：11:00 – 20:00 週五~週六：11:00 – 21:00", "status": "open"},
+    {"shop_id": "TM-Z-01", "name": "指南針一號館", "logo": "L-S-7.jpg", "photo": "P-TM-Z-01.jpg", "location_type": "underground", "area_id": "taipei_mall_Z", "shop_number": null, "exit_id": null, "floor": null, "lat": 25.0463420188101, "lng": 121.515735571875, "address": "100臺北市中正區黎明里忠孝西路一段50-1號", "nav_address": "", "opening_hours": "12:00–20:00", "status": "open"},
+    {"shop_id": "TM-Z-02", "name": "指南針二號館", "logo": "L-S-7.jpg", "photo": "P-TM-Z-02.png", "location_type": "underground", "area_id": "taipei_mall_Z", "shop_number": null, "exit_id": null, "floor": null, "lat": 25.0471290783649, "lng": 121.513997879759, "address": "104臺北市中正區黎明里忠孝西路一段50之1號地下街號", "nav_address": "", "opening_hours": "12:00–20:00", "status": "open"},
+    {"shop_id": "S-7", "name": "指南針三創生活店", "logo": "L-S-7.jpg", "photo": "P-S-7.jpg", "location_type": "building", "area_id": "syntrend", "shop_number": null, "exit_id": null, "floor": "7F", "lat": 25.0456824580384, "lng": 121.531307967061, "address": "10058臺北市中正區正守里市民大道三段2號7樓", "nav_address": "", "opening_hours": "週日~週四：11:00 – 21:30 週五~週六：11:00 – 22:00", "status": "open"},
+    {"shop_id": "S-6", "name": "GAME休閒館 X Good Smile Company 台灣旗艦店", "logo": "L-S-6.jpg", "photo": "P-S-6.png", "location_type": "building", "area_id": "syntrend", "shop_number": null, "exit_id": null, "floor": "6F", "lat": 25.0456824580384, "lng": 121.531307967061, "address": "100臺北市中正區市民大道三段2號6樓609櫃", "nav_address": "", "opening_hours": "週日~週四：11:00 – 21:30 週五~週六：11:00 – 22:00", "status": "open"},
+    {"shop_id": "X-01", "name": "animate 台北店", "logo": "L-X-01.jpg", "photo": "P-X-01.jpg", "location_type": "street", "area_id": "ximending", "shop_number": null, "exit_id": null, "floor": null, "lat": 25.0454765984305, "lng": 121.509499824732, "address": "100臺北市中正區光復里中華路一段39號B1", "nav_address": "", "opening_hours": "平日：12:00–22:00 假日：10:00–22:00", "status": "open"},
+    {"shop_id": "E-01", "name": "指南針誠品生活武昌店", "logo": "L-S-7.jpg", "photo": "P-E-01.jpg", "location_type": "building", "area_id": "eslite_Wuchang", "shop_number": null, "exit_id": null, "floor": "3F", "lat": 25.0455220185971, "lng": 121.505767095896, "address": "108臺北市萬華區萬壽里武昌街二段77號3F", "nav_address": "", "opening_hours": "11:30–22:00", "status": "open"},
+    {"shop_id": "E-02", "name": "WEGO TOKYO", "logo": "L-E-02.png", "photo": "P-E-02.jpg", "location_type": "building", "area_id": "eslite_Wuchang", "shop_number": null, "exit_id": null, "floor": "4F", "lat": 25.0455220185971, "lng": 121.505767095896, "address": "108臺北市萬華區萬壽里武昌街二段77號4F", "nav_address": "", "opening_hours": "11:30–22:00", "status": "open"},
+    {"shop_id": "S-1", "name": "fanfancy+ 三創生活快閃店", "logo": "L-S-1.jpg", "photo": "P-S-1.jpg", "location_type": "building", "area_id": "syntrend", "shop_number": null, "exit_id": null, "floor": "1F", "lat": 25.0456824580384, "lng": 121.531307967061, "address": "100臺北市中正區梅花里市民大道三段2號三創生活園區", "nav_address": "", "opening_hours": "週日~週四：11:00 – 21:30 週五~週六：11:00 – 22:00", "status": "open"},
+    {"shop_id": "TM-Y-05", "name": "豬帽子 × GOOD SMILE COMPANY", "logo": "L-S-6.jpg", "photo": "P-TM-Y-05.jpg", "location_type": "underground", "area_id": "taipei_mall_Y", "shop_number": "5", "exit_id": "Y25", "floor": null, "lat": null, "lng": null, "address": "台北市中正區市民大道一段 100 號地下街5 號店", "nav_address": "", "opening_hours": null, "status": "open"},
+    {"shop_id": "TM-Y-123", "name": "雜誌瘋北街店", "logo": "L-TM-Y-123.png", "photo": "P-TM-Y-123.jpg", "location_type": "underground", "area_id": "taipei_mall_Y", "shop_number": "123", "exit_id": "Y9", "floor": null, "lat": null, "lng": null, "address": "103臺北市大同區市民大道一段100號B1 123", "nav_address": "", "opening_hours": "11:00–21:30", "status": "open"},
+    {"shop_id": "X-02", "name": "雜誌瘋西門店", "logo": "L-TM-Y-123.png", "photo": "P-X-02.jpg", "location_type": "street", "area_id": "ximending", "shop_number": null, "exit_id": null, "floor": null, "lat": 25.0446984752983, "lng": 121.508230802461, "address": "108臺北市萬華區萬壽里武昌街二段7號", "nav_address": "", "opening_hours": "11:00–22:00", "status": "open"},
+    {"shop_id": "A-11-01", "name": "animate 信義店", "logo": "L-A-11-01.jpg", "photo": "P-A-11-01.jpg", "location_type": "building", "area_id": "Xinyi_A11", "shop_number": null, "exit_id": null, "floor": "3F", "lat": 25.0368287750994, "lng": 121.567375647017, "address": "110臺北市信義區西村里松壽路11號 3F", "nav_address": "", "opening_hours": "週日~週四：11:00 – 21:30 週五~週六：11:00 – 22:00", "status": "open"},
+    {"shop_id": "A-11-02", "name": "Pokémon Center TAIPEI", "logo": "L-A-11-02.png", "photo": "P-A-11-02.png", "location_type": "building", "area_id": "Xinyi_A11", "shop_number": null, "exit_id": null, "floor": "3F", "lat": 25.0368287750994, "lng": 121.567375647017, "address": "110臺北市信義區西村里松壽路11號 3F", "nav_address": "", "opening_hours": "週日~週四：11:00 – 21:30 週五~週六：11:00 – 22:00", "status": "open"},
+    {"shop_id": "A-11-03", "name": "傑仕登任天堂授權商品旗艦中心", "logo": "L-A-11-03.jpg", "photo": "P-A-11-03.jpg", "location_type": "building", "area_id": "Xinyi_A11", "shop_number": null, "exit_id": null, "floor": "3F", "lat": 25.0368287750994, "lng": 121.567375647017, "address": "110臺北市信義區西村里松壽路11號 3F", "nav_address": "", "opening_hours": "週日~週四：11:00 – 21:30 週五~週六：11:00 – 22:00", "status": "open"},
+    {"shop_id": "ATT", "name": "萬代官方扭蛋專門店 att門市", "logo": "L-ATT.jpg", "photo": "P-ATT.jpg", "location_type": "building", "area_id": "Xinyi_ATT", "shop_number": null, "exit_id": null, "floor": "3F", "lat": 25.0354097449873, "lng": 121.566063348641, "address": "110臺北市信義區西村里松壽路12號 4F", "nav_address": "", "opening_hours": "週日~週四：11:00 – 22:00 週五~週六：11:00 – 23:00", "status": "open"},
+    {"shop_id": "TM-Y-058", "name": "GBO萬代官方扭蛋店", "logo": "L-ATT.jpg", "photo": "P-TM-Y-58.jpg", "location_type": "underground", "area_id": "taipei_mall_Y", "shop_number": "58", "exit_id": "Y19", "floor": null, "lat": null, "lng": null, "address": null, "nav_address": "", "opening_hours": "週一至週五 14:00–20:00 週六、週日 11:00–21:00", "status": "open"},
+    {"shop_id": "TM-Y-076", "name": "軟體世界 二店", "logo": "L-TM-Y-076.jpg", "photo": "P-TM-Y-076.jpg", "location_type": "underground", "area_id": "taipei_mall_Y", "shop_number": "76", "exit_id": "Y15", "floor": null, "lat": 25.049134432, "lng": 121.5141409127, "address": "100臺北市中正區黎明里市民大道一段100號B1店號76號", "nav_address": "", "opening_hours": "11:00–21:30", "status": "open"},
+    {"shop_id": "TM-Y-077", "name": "普雷伊 地下街旗艦門市", "logo": "L-TM-Y-077.jpg", "photo": "P-TM-Y-077.jpg", "location_type": "underground", "area_id": "taipei_mall_Y", "shop_number": "77", "exit_id": "Y18", "floor": null, "lat": 25.0490862471, "lng": 121.5141238737, "address": "100臺北市中正區黎明里市民大道一段100號地下街77櫃", "nav_address": "", "opening_hours": "11:00–21:30", "status": "open"},
+    {"shop_id": "TM-Y-079", "name": "玩具e哥 大道一店", "logo": "L-TM-Y-079.jpg", "photo": "P-TM-Y-079.jpg", "location_type": "underground", "area_id": "taipei_mall_Y", "shop_number": "79", "exit_id": "Y15", "floor": null, "lat": 25.0492009242134, "lng": 121.514107642541, "address": "100臺北市中正區黎明里市民大道一段100", "nav_address": "", "opening_hours": "12:00–21:00", "status": "open"},
+    {"shop_id": "TM-Y-066", "name": "TAMASHII SPOT TAIPEI", "logo": "L-TM-Y-066.jpg", "photo": "P-TM-Y-066.jpg", "location_type": "underground", "area_id": "taipei_mall_Y", "shop_number": "66", "exit_id": "Y17", "floor": null, "lat": 25.0492825341105, "lng": 121.513686464418, "address": "100臺北市中正區黎明里市民大道一段100號地下街66號店", "nav_address": "", "opening_hours": "12:00–20:15", "status": "open"},
+    {"shop_id": "TM-Y-080-1", "name": "軟體世界", "logo": "L-TM-Y-076.jpg", "photo": "P-TM-Y-080-1.jpg", "location_type": "underground", "area_id": "taipei_mall_Y", "shop_number": "80-1", "exit_id": "Y18", "floor": null, "lat": 25.0489545334288, "lng": 121.514893160509, "address": "100臺北市中正區黎明里市民大道一段100號地下街80-1號店", "nav_address": "", "opening_hours": "11:00–21:30", "status": "open"}
+  ],
+  "shop_categories": [
+    {"shop_id": "TM-Y-011", "category_id": "anime_goods"},
+    {"shop_id": "TM-Y-05", "category_id": "figure"},
+    {"shop_id": "TM-Z-01", "category_id": "Buying service"},
+    {"shop_id": "TM-Z-02", "category_id": "Buying service"},
+    {"shop_id": "S-7", "category_id": "Buying service"},
+    {"shop_id": "S-6", "category_id": "figure"},
+    {"shop_id": "X-01", "category_id": "anime_goods"},
+    {"shop_id": "E-01", "category_id": "Buying service"},
+    {"shop_id": "E-02", "category_id": "ita-bag"},
+    {"shop_id": "S-1", "category_id": "Oshikatsu"},
+    {"shop_id": "X-02", "category_id": "manga"},
+    {"shop_id": "TM-Y-123", "category_id": "manga"},
+    {"shop_id": "A-11-01", "category_id": "anime_goods"},
+    {"shop_id": "A-11-02", "category_id": "game_goods"},
+    {"shop_id": "A-11-03", "category_id": "game"},
+    {"shop_id": "ATT", "category_id": "gacha"},
+    {"shop_id": "TM-Y-058", "category_id": "gacha"},
+    {"shop_id": "TM-Y-076", "category_id": "game"},
+    {"shop_id": "TM-Y-077", "category_id": "game"},
+    {"shop_id": "TM-Y-079", "category_id": "Ichiban Kuji"},
+    {"shop_id": "TM-Y-066", "category_id": "figure"},
+    {"shop_id": "TM-Y-080-1", "category_id": "game"}
+  ],
+  "exits": [
+    {"exit_id": "Y27", "area_id": "taipei_mall_Y", "seq": 1, "lat": 25.0504376292472, "lng": 121.510963250214, "street": true, "estimated": true},
+    {"exit_id": "Y28", "area_id": "taipei_mall_Y", "seq": 2, "lat": 25.0503819636457, "lng": 121.511125668457, "street": true, "estimated": true},
+    {"exit_id": "Y25", "area_id": "taipei_mall_Y", "seq": 3, "lat": 25.0503183458154, "lng": 121.511311289306, "street": true, "estimated": false},
+    {"exit_id": "Y23", "area_id": "taipei_mall_Y", "seq": 4, "lat": 25.0501752056972, "lng": 121.511728936216, "street": true, "estimated": true},
+    {"exit_id": "Y26", "area_id": "taipei_mall_Y", "seq": 5, "lat": 25.0501354445533, "lng": 121.511844949247, "street": true, "estimated": true},
+    {"exit_id": "Y24U", "area_id": "taipei_mall_Y", "seq": 6, "lat": 25.0499604955199, "lng": 121.512355406581, "street": false, "estimated": true},
+    {"exit_id": "Y21", "area_id": "taipei_mall_Y", "seq": 7, "lat": 25.0499445910623, "lng": 121.512401811793, "street": true, "estimated": true},
+    {"exit_id": "Y22", "area_id": "taipei_mall_Y", "seq": 8, "lat": 25.0496980719699, "lng": 121.513121092583, "street": true, "estimated": true},
+    {"exit_id": "Y19", "area_id": "taipei_mall_Y", "seq": 9, "lat": 25.0496662630548, "lng": 121.513213903007, "street": true, "estimated": true},
+    {"exit_id": "Y20U", "area_id": "taipei_mall_Y", "seq": 10, "lat": 25.0494117917335, "lng": 121.513956386402, "street": false, "estimated": true},
+    {"exit_id": "Y17", "area_id": "taipei_mall_Y", "seq": 11, "lat": 25.0493879350472, "lng": 121.514025994221, "street": true, "estimated": false},
+    {"exit_id": "Y15", "area_id": "taipei_mall_Y", "seq": 12, "lat": 25.0493348630775, "lng": 121.514356184548, "street": true, "estimated": false},
+    {"exit_id": "Y18", "area_id": "taipei_mall_Y", "seq": 13, "lat": 25.0489642099858, "lng": 121.51422511558, "street": true, "estimated": false},
+    {"exit_id": "Y13", "area_id": "taipei_mall_Y", "seq": 14, "lat": 25.0491917572546, "lng": 121.514822193236, "street": true, "estimated": true},
+    {"exit_id": "Y16U", "area_id": "taipei_mall_Y", "seq": 15, "lat": 25.0491932651375, "lng": 121.514841176921, "street": false, "estimated": true},
+    {"exit_id": "Y12U", "area_id": "taipei_mall_Y", "seq": 16, "lat": 25.0492324700945, "lng": 121.515334752724, "street": false, "estimated": true},
+    {"exit_id": "Y11", "area_id": "taipei_mall_Y", "seq": 17, "lat": 25.0492385016263, "lng": 121.515410687463, "street": true, "estimated": true},
+    {"exit_id": "Y12", "area_id": "taipei_mall_Y", "seq": 18, "lat": 25.049252072573, "lng": 121.515581540625, "street": true, "estimated": true},
+    {"exit_id": "Y9", "area_id": "taipei_mall_Y", "seq": 19, "lat": 25.0492746908174, "lng": 121.515866295896, "street": true, "estimated": false},
+    {"exit_id": "Y10", "area_id": "taipei_mall_Y", "seq": 20, "lat": 25.0492179276618, "lng": 121.516112645441, "street": true, "estimated": true},
+    {"exit_id": "Y7", "area_id": "taipei_mall_Y", "seq": 21, "lat": 25.0491818056537, "lng": 121.516269413332, "street": true, "estimated": true},
+    {"exit_id": "Y8", "area_id": "taipei_mall_Y", "seq": 22, "lat": 25.0490424779082, "lng": 121.516874089487, "street": true, "estimated": true},
+    {"exit_id": "Y5", "area_id": "taipei_mall_Y", "seq": 23, "lat": 25.049011516187, "lng": 121.517008461966, "street": true, "estimated": true},
+    {"exit_id": "Y6", "area_id": "taipei_mall_Y", "seq": 24, "lat": 25.0488928295889, "lng": 121.517523556468, "street": true, "estimated": true},
+    {"exit_id": "Y3", "area_id": "taipei_mall_Y", "seq": 25, "lat": 25.0488825090152, "lng": 121.517568347294, "street": true, "estimated": true},
+    {"exit_id": "Y4", "area_id": "taipei_mall_Y", "seq": 26, "lat": 25.0488257458596, "lng": 121.517814696839, "street": true, "estimated": true},
+    {"exit_id": "Y2U", "area_id": "taipei_mall_Y", "seq": 27, "lat": 25.0487277004091, "lng": 121.518240209689, "street": false, "estimated": true},
+    {"exit_id": "Y1", "area_id": "taipei_mall_Y", "seq": 28, "lat": 25.0486348152454, "lng": 121.518643327125, "street": true, "estimated": false},
+    {"exit_id": "Z8", "area_id": "taipei_mall_Z", "seq": 1, "lat": 25.0469682874609, "lng": 121.513799764045, "street": true, "estimated": false},
+    {"exit_id": "Z2", "area_id": "taipei_mall_Z", "seq": 2, "lat": 25.0465271796891, "lng": 121.515668025526, "street": true, "estimated": false}
+  ]
+};
+/* ====================== 設定區結束 ====================== */
+
+const PALETTE = ["#E8577E","#3FA7D6","#F2A541","#5BBA6F","#9B6FD6","#E07A5F","#2E9C9C","#C9A227","#D35BA5","#6C8EBF"];
+
+function parseCSV(text){
+  const rows=[];let row=[],f="",q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){f+='"';i++;} else q=false; } else f+=c; }
+    else if(c==='"') q=true;
+    else if(c===','){row.push(f);f="";}
+    else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[i+1]==='\n')i++; row.push(f);rows.push(row);row=[];f=""; }
+    else f+=c;
+  }
+  if(f||row.length){row.push(f);rows.push(row);}
+  const [h,...body]=rows;
+  return body.filter(r=>r[0]&&r[0].trim()).map(r=>Object.fromEntries(h.map((k,i)=>[k.trim(),(r[i]??"").trim()||null])));
+}
+async function loadData(){
+  const keys=Object.keys(SHEET_CSV);
+  if(keys.every(k=>!SHEET_CSV[k])) return EMBEDDED_DATA;
+  try{
+    const out={};
+    await Promise.all(keys.map(async k=>{
+      if(!SHEET_CSV[k]){out[k]=EMBEDDED_DATA[k];return;}
+      const r=await fetch(SHEET_CSV[k]); if(!r.ok) throw new Error(k);
+      out[k]=parseCSV(await r.text());
+    }));
+    return out;
+  }catch(e){ console.warn("讀取試算表失敗，改用內建資料",e); return EMBEDDED_DATA; }
+}
+
+const num=v=>{const n=parseFloat(v);return Number.isFinite(n)?n:null;};
+const isFalse=v=>v===false||String(v).toLowerCase()==="false";
+function haversine(a,b){
+  const R=6371000,t=Math.PI/180,dLat=(b.lat-a.lat)*t,dLng=(b.lng-a.lng)*t;
+  const s=Math.sin(dLat/2)**2+Math.cos(a.lat*t)*Math.cos(b.lat*t)*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+const fmtDist=m=>m<1000?`${Math.round(m/10)*10} m`:`${(m/1000).toFixed(1)} km`;
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+let shops=[],cats=[],catMap={},areaMap={},exitMap={};
+let selected=new Set();      // 空集合 = 全部
+let me=null, meMarker=null, pickMode=false;
+const markers=new Map();     // 座標 key -> {marker, shops}
+let tour=[];                 // 宅店巡禮：依順序排列的 shop_id
+let tab="shops";             // 下方清單目前顯示「店家」或「我的巡禮」
+let corridors={};            // 地下街走廊：area_id -> 依出口順序連成的線
+
+function build(d){
+  areaMap=Object.fromEntries(d.areas.map(a=>[a.area_id,a]));
+  exitMap=Object.fromEntries(d.exits.map(e=>[e.exit_id,{...e,lat:num(e.lat),lng:num(e.lng)}]));
+  const byShop={};
+  d.shop_categories.forEach(r=>{(byShop[r.shop_id]??=[]).push(r.category_id)});
+  shops=d.shops.filter(s=>s.status!=="closed").map(s=>{
+    const ex=s.exit_id?exitMap[s.exit_id]:null;
+    let lat=num(s.lat),lng=num(s.lng);
+    if(lat==null&&ex&&ex.lat!=null){lat=ex.lat;lng=ex.lng;}   // 同試算表 final_lat 的邏輯
+    const nav=s.nav_address||areaMap[s.area_id]?.nav_address;
+    let dest=null;
+    if(s.location_type==="underground"&&ex&&ex.lat!=null) dest={q:`${ex.lat},${ex.lng}`,label:`${s.exit_id} 出口`};
+    else if(nav) dest={q:nav,label:"店家位置"};
+    else if(lat!=null) dest={q:`${lat},${lng}`,label:"店家位置"};
+    return {...s,lat,lng,dest,cats:byShop[s.shop_id]||[]};
+  });
+  const used=new Set(shops.flatMap(s=>s.cats));
+  cats=d.categories.filter(c=>used.has(c.category_id));
+  cats.forEach((c,i)=>{c.color=c.color||PALETTE[i%PALETTE.length];catMap[c.category_id]=c;});
+  buildCorridors();
+}
+
+function whereText(s){
+  const area=areaMap[s.area_id]?.name_zh||"";
+  if(s.location_type==="underground"){
+    const parts=[s.exit_id?`${s.exit_id} 出口`:null,s.shop_number?`店號 ${s.shop_number}`:null].filter(Boolean);
+    return parts.length?`${area}・${parts.join("・")}`:area;
+  }
+  if(s.location_type==="building") return [area,s.floor].filter(Boolean).join("・");
+  return area||s.address||"";
+}
+const colorOf=s=>catMap[s.cats[0]]?.color||"#B9B2CC";
+const visible=()=>shops.filter(s=>s.lat!=null&&(selected.size===0||s.cats.some(c=>selected.has(c))));
+/* 店家 logo；沒有 logo 或圖檔讀不到時，顯示店名第一個字 */
+function logoHTML(s){
+  const ch=esc([...String(s.name||"?")][0]);
+  return s.logo
+    ?`<img src="${esc(s.logo)}" alt="" onerror="this.replaceWith(document.createTextNode('${ch}'))">`
+    :ch;
+}
+/* 營業時間：在「週…」「平日」「假日」前斷行 */
+const hoursHTML=h=>esc(h).replace(/\s+(?=週|平日|假日|例假日)/g,"<br>");
+
+/* ---------- 地圖 ---------- */
+const map=L.map("map",{zoomControl:false}).setView([25.0468,121.5160],15);
+L.control.zoom({position:"bottomright"}).addTo(map);
+const OSM_ATTR='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+(CARTO_KEY
+  ? L.tileLayer("https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key="+encodeURIComponent(CARTO_KEY),
+      {maxZoom:20,attribution:OSM_ATTR+' &copy; <a href="https://carto.com/attributions">CARTO</a>'})
+  : L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:OSM_ATTR})
+).addTo(map);
+const syncZoomClass=()=>map.getContainer().classList.toggle("zoom-far",map.getZoom()<AREA_LABEL_MIN_ZOOM);
+map.on("zoomend",syncZoomClass);syncZoomClass();
+
+/* 大樓／地下街範圍圓圈與名稱（西門町這類街區不畫） */
+function drawAreas(){
+  Object.values(areaMap).forEach(a=>{
+    if(a.location_type==="street"||isFalse(a.show_circle)) return;
+    /* 店家所在區域，或 circle_area 指向這個區域的子區域（例如信義 A11、att 都畫在「信義商圈」大圓圈裡） */
+    const inArea=s=>s.area_id===a.area_id||areaMap[s.area_id]?.circle_area===a.area_id;
+    const pts=[...new Map(shops.filter(s=>inArea(s)&&s.lat!=null)
+      .map(s=>[s.lat.toFixed(5)+","+s.lng.toFixed(5),{lat:s.lat,lng:s.lng}])).values()];
+    let lat=num(a.center_lat),lng=num(a.center_lng);
+    if(lat==null){ if(!pts.length) return;
+      lat=pts.reduce((t,p)=>t+p.lat,0)/pts.length; lng=pts.reduce((t,p)=>t+p.lng,0)/pts.length; }
+    const c={lat,lng};
+    const r=num(a.radius_m)??Math.max(50,Math.max(0,...pts.map(p=>haversine(c,p)))+40);
+    const col=a.circle_color||AREA_CIRCLE_DEFAULT;
+    L.circle([lat,lng],{radius:r,stroke:false,fillColor:col,fillOpacity:AREA_CIRCLE_OPACITY,interactive:false}).addTo(map);
+    L.marker([lat,lng],{interactive:false,keyboard:false,zIndexOffset:-1000,
+      icon:L.divIcon({className:"",iconSize:[0,0],html:`<span class="area-label">${esc(a.name_zh)}</span>`})}).addTo(map);
+  });
+}
+
+function popupHTML(list){
+  return list.map(s=>{
+    const tags=s.cats.length?s.cats.map(c=>`<span class="tag" style="background:${catMap[c]?.color||"#999"}">${esc(catMap[c]?.name_zh||c)}</span>`).join(""):`<span class="tag none">未分類</span>`;
+    const d=me?`<small>${fmtDist(haversine(me,s))}</small>`:"";
+    const go=s.dest?`<a class="go" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(s.dest.q)}&travelmode=walking">帶我去 ${esc(s.dest.label)}${d}</a>`:"";
+    return `<div class="pop"><h3>${esc(s.name)}</h3><div class="tags">${tags}</div>
+      <p class="loc">${esc(whereText(s))}</p>
+      ${s.opening_hours?`<p class="meta">營業：<br>${hoursHTML(s.opening_hours)}</p>`:""}
+      ${s.photo?`<img class="photo" src="${esc(s.photo)}" alt="${esc(s.name)}" onerror="this.remove()">`:""}
+      ${s.address?`<p class="meta">${esc(s.address)}</p>`:""}
+      <div class="pop-actions">${tourBtnHTML(s)}${go}</div></div>`;
+  }).join("");
+}
+map.on("popupopen",e=>{
+  const el=e.popup.getElement(); if(!el) return;
+  /* 圖片載入後重新調整視窗大小 */
+  el.querySelectorAll("img").forEach(img=>img.complete||img.addEventListener("load",()=>e.popup.update(),{once:true}));
+  /* 「加入巡禮」按鈕（Leaflet 會擋住點擊往外傳，所以直接掛在視窗上） */
+  el.onclick=ev=>{
+    const b=ev.target.closest(".tourbtn"); if(!b) return;
+    toggleTour(b.dataset.id);
+    b.outerHTML=tourBtnHTML(shops.find(s=>s.shop_id===b.dataset.id));
+  };
+});
+
+function makeIcon(list){
+  const first=list[0];
+  const count=list.length>1?`<span class="pin-count">${list.length}</span>`:"";
+  const area=areaMap[first.area_id];
+  const useArea=first.location_type==="building"&&list.length>1;
+  const pinLogo=useArea?{logo:area?.logo,name:area?.name_zh||first.name}:first;
+  const pinColor=useArea?(area?.pin_color||"#7E5F9C"):colorOf(first);
+  const nums=list.map(s=>tour.indexOf(s.shop_id)+1).filter(n=>n>0).sort((a,b)=>a-b);
+  const order=nums.length?`<span class="pin-tour">${nums.join("・")}</span>`:"";
+  return L.divIcon({className:"",iconSize:[40,40],iconAnchor:[20,48],popupAnchor:[0,-46],
+    html:`<div style="position:relative"><div class="pin" style="--c:${pinColor}"><div class="pin-in">${logoHTML(pinLogo)}</div></div>${count}${order}</div>`});
+}
+
+function drawMarkers(){
+  markers.forEach(m=>m.marker.remove());markers.clear();
+  const groups=new Map();
+  /* 篩選中的店家＋已加入巡禮的店家（巡禮的店不會因為篩選而消失） */
+  const vis=new Set(visible());
+  shops.filter(s=>s.lat!=null&&(vis.has(s)||tour.includes(s.shop_id))).forEach(s=>{const k=s.lat.toFixed(5)+","+s.lng.toFixed(5);(groups.get(k)||groups.set(k,[]).get(k)).push(s);});
+  groups.forEach((list,k)=>{
+    list.sort((a,b)=>(parseInt(b.floor)||0)-(parseInt(a.floor)||0));
+    const first=list[0];
+    const icon=makeIcon(list);
+    const marker=L.marker([first.lat,first.lng],{icon,title:list.map(s=>s.name).join("、")}).addTo(map)
+      .bindPopup(()=>popupHTML(list),{maxHeight:420,autoPanPaddingTopLeft:[20,20],autoPanPaddingBottomRight:[20,window.innerWidth<900?260:20]});
+    markers.set(k,{marker,shops:list});
+  });
+}
+
+/* ---------- 清單 ---------- */
+function drawList(){
+  const list=visible().map(s=>({s,d:me?haversine(me,s):null}));
+  if(me) list.sort((a,b)=>a.d-b.d);
+  const ul=document.getElementById("list");
+  if(tab==="shops"){
+    document.getElementById("listTitle").textContent=`${me?"附近店家":"所有店家"}（${list.length}）`;
+    document.getElementById("listHint").textContent=me?"依距離排序":"設定位置後依距離排序";
+  }
+  if(!list.length){ul.innerHTML=`<li class="empty">這個類型目前沒有店家資料。</li>`;return;}
+  ul.innerHTML=list.map(({s,d})=>{
+    const on=tour.includes(s.shop_id);
+    return `<li><button class="row" type="button" data-id="${esc(s.shop_id)}">
+    <span class="badge" style="--c:${colorOf(s)}">${logoHTML(s)}</span>
+    <span><span class="name">${esc(s.name)}</span><span class="where">${esc(whereText(s))}</span></span>
+    <span class="dist">${d!=null?fmtDist(d)+`<small>步行約 ${Math.max(1,Math.round(d/WALK_M_PER_MIN))} 分</small>`:""}</span>
+  </button><button class="addbtn${on?" on":""}" type="button" data-add="${esc(s.shop_id)}" aria-pressed="${on}" aria-label="${on?"從巡禮移除":"加入巡禮"}：${esc(s.name)}">${on?"✓":"＋"}</button></li>`;
+  }).join("");
+}
+/* 地圖飛到店家並打開資訊視窗 */
+function focusShop(s){
+  const k=s.lat.toFixed(5)+","+s.lng.toFixed(5);
+  map.flyTo([s.lat,s.lng],Math.max(map.getZoom(),17),{duration:.6});
+  map.once("moveend",()=>markers.get(k)?.marker.openPopup());
+  if(window.innerWidth<900) setSheet(false);
+}
+document.getElementById("list").addEventListener("click",e=>{
+  const add=e.target.closest(".addbtn");
+  if(add){toggleTour(add.dataset.add);return;}
+  const b=e.target.closest(".row");if(!b)return;
+  focusShop(shops.find(x=>x.shop_id===b.dataset.id));
+});
+
+/* ---------- 篩選 ---------- */
+function drawChips(){
+  const count=id=>shops.filter(s=>s.lat!=null&&(id?s.cats.includes(id):true)).length;
+  const el=document.getElementById("chips");
+  el.innerHTML=`<button class="chip" type="button" data-id="" aria-pressed="${selected.size===0}">全部 <span class="n">${count()}</span></button>`+
+    cats.map(c=>`<button class="chip" type="button" data-id="${esc(c.category_id)}" aria-pressed="${selected.has(c.category_id)}"><span class="sw" style="background:${c.color}"></span>${esc(c.name_zh)} <span class="n">${count(c.category_id)}</span></button>`).join("");
+}
+document.getElementById("chips").addEventListener("click",e=>{
+  const b=e.target.closest(".chip");if(!b)return;
+  const id=b.dataset.id;
+  if(!id) selected.clear(); else selected.has(id)?selected.delete(id):selected.add(id);
+  try{localStorage.setItem("otaku-filter",JSON.stringify([...selected]));}catch{}
+  refresh();
+});
+
+/* ---------- 定位 ---------- */
+function setMe(lat,lng,source){
+  me={lat,lng};
+  const icon=L.divIcon({className:"",iconSize:[18,18],iconAnchor:[9,9],html:'<div class="me"></div>'});
+  meMarker?meMarker.setLatLng([lat,lng]):(meMarker=L.marker([lat,lng],{icon,zIndexOffset:1000,title:"我的位置"}).addTo(map));
+  document.getElementById("locLabel").textContent=source==="gps"?"已定位":"位置已設定";
+  document.getElementById("locate").classList.add("on");
+  status(source==="gps"?"使用 GPS 定位。":"使用你在地圖上選的位置。<b>點地圖可重新設定。</b>");
+  refresh();
+  const near=visible().map(s=>[s.lat,s.lng]).sort((a,b)=>haversine(me,{lat:a[0],lng:a[1]})-haversine(me,{lat:b[0],lng:b[1]})).slice(0,3);
+  map.fitBounds(L.latLngBounds([[lat,lng],...near]).pad(.3),{paddingBottomRight:[0,window.innerWidth<900?200:0],maxZoom:17});
+}
+function status(h){document.getElementById("status").innerHTML=h;}
+function enterPickMode(msg){
+  pickMode=true;document.getElementById("presets").hidden=false;
+  document.querySelector("#presets .tip").textContent=msg;
+}
+document.getElementById("locate").addEventListener("click",()=>{
+  if(!navigator.geolocation){enterPickMode("這個瀏覽器不支援定位。請點地圖設定你的位置，或選一個地點：");return;}
+  status("正在取得定位…");
+  navigator.geolocation.getCurrentPosition(
+    p=>{pickMode=false;document.getElementById("presets").hidden=true;setMe(p.coords.latitude,p.coords.longitude,"gps");
+        if(p.coords.accuracy>150) status(`定位誤差約 ${Math.round(p.coords.accuracy)} 公尺。<b>在地下街可以點地圖修正位置。</b>`);},
+    err=>{status("");enterPickMode(err.code===1?"定位權限被拒絕。請點地圖設定你的位置，或選一個地點：":"暫時無法定位（地下街訊號可能不佳）。請點地圖設定你的位置，或選一個地點：");},
+    {enableHighAccuracy:true,timeout:10000,maximumAge:30000});
+});
+document.getElementById("presets").addEventListener("click",e=>{
+  const b=e.target.closest("button[data-lat]");if(!b)return;
+  setMe(+b.dataset.lat,+b.dataset.lng,"manual");document.getElementById("presets").hidden=true;
+});
+map.on("click",e=>{if(pickMode){setMe(e.latlng.lat,e.latlng.lng,"manual");document.getElementById("presets").hidden=true;}});
+
+/* ---------- 清單收合 ---------- */
+function setSheet(open){
+  document.getElementById("sheet").classList.toggle("collapsed",!open);
+  document.getElementById("handle").setAttribute("aria-expanded",open);
+}
+document.getElementById("handle").addEventListener("click",()=>setSheet(document.getElementById("sheet").classList.contains("collapsed")));
+
+/* ---------- 宅店巡禮 ---------- */
+const tourLayer=L.layerGroup().addTo(map);
+const tourStops=()=>tour.map(id=>shops.find(s=>s.shop_id===id)).filter(s=>s&&s.lat!=null);
+const enc=encodeURIComponent;
+function tourBtnHTML(s){
+  const on=tour.includes(s.shop_id);
+  return `<button class="tourbtn${on?" on":""}" type="button" data-id="${esc(s.shop_id)}" aria-pressed="${on}">${on?"✓ 已加入巡禮":"＋ 加入巡禮"}</button>`;
+}
+function saveTour(){try{localStorage.setItem("otaku-tour",JSON.stringify(tour));}catch{}}
+function setTour(next){tour=next;saveTour();drawTour();drawList();}
+function toggleTour(id){setTour(tour.includes(id)?tour.filter(x=>x!==id):[...tour,id]);}
+
+/* ===== 地下街走廊：同一區的出口依 seq 由西到東連成一條線，地下街店家投影到這條線上 ===== */
+function buildCorridors(){
+  corridors={};
+  const byArea={};
+  Object.values(exitMap).forEach(e=>{if(e.lat!=null&&num(e.seq)!=null)(byArea[e.area_id]??=[]).push(e);});
+  Object.entries(byArea).forEach(([aid,list])=>{
+    if(list.length<2) return;
+    list.sort((a,b)=>num(a.seq)-num(b.seq));
+    let d=0;
+    const pts=list.map((e,i)=>{if(i)d+=haversine(list[i-1],e);return {lat:e.lat,lng:e.lng,d,exit:e};});
+    corridors[aid]={area_id:aid,name:areaMap[aid]?.name_zh||aid,pts,len:d,
+      street:pts.filter(p=>!isFalse(p.exit.street)),          // 通往地面的出口（U 出口通捷運，不算）
+      estimated:list.some(e=>String(e.estimated)==="true")};
+  });
+  shops.forEach(s=>{
+    const c=s.location_type==="underground"&&s.lat!=null&&corridors[s.area_id];
+    s.cor=c?{c,...projectOn(c,s)}:null;
+  });
+}
+/* 把一個點投影到走廊上：t＝從走廊起點算起的公尺數 */
+function projectOn(c,p){
+  const kx=Math.cos(p.lat*Math.PI/180)*111320, ky=110540;
+  let best=null;
+  for(let i=0;i<c.pts.length-1;i++){
+    const A=c.pts[i],B=c.pts[i+1];
+    const bx=(B.lng-A.lng)*kx, by=(B.lat-A.lat)*ky, px=(p.lng-A.lng)*kx, py=(p.lat-A.lat)*ky;
+    const u=Math.max(0,Math.min(1,(px*bx+py*by)/((bx*bx+by*by)||1)));
+    const dist=(px-u*bx)**2+(py-u*by)**2;
+    if(!best||dist<best.dist) best={dist,t:A.d+u*(B.d-A.d)};
+  }
+  return {t:best.t};
+}
+function pointAt(c,t){
+  const P=c.pts;
+  for(let i=0;i<P.length-1;i++){
+    if(t<=P[i+1].d||i===P.length-2){
+      const u=P[i+1].d===P[i].d?0:Math.max(0,Math.min(1,(t-P[i].d)/(P[i+1].d-P[i].d)));
+      return [P[i].lat+(P[i+1].lat-P[i].lat)*u,P[i].lng+(P[i+1].lng-P[i].lng)*u];
+    }
+  }
+}
+/* 走廊上 t1 → t2 這一段的折線 */
+function corridorSlice(c,t1,t2){
+  const lo=Math.min(t1,t2),hi=Math.max(t1,t2);
+  const ll=[pointAt(c,lo),...c.pts.filter(p=>p.d>lo&&p.d<hi).map(p=>[p.lat,p.lng]),pointAt(c,hi)];
+  return t1>t2?ll.reverse():ll;
+}
+const nearestExit=cor=>cor.c.street.reduce((b,e)=>Math.abs(e.d-cor.t)<Math.abs(b.d-cor.t)?e:b);
+
+/* 兩站之間怎麼走：地面用直線×ROUTE_DETOUR 估算，地下街沿走廊；自動挑最近的進出出口 */
+let legCache=new Map();
+function leg(a,b){
+  const key=(a.shop_id||`me${a.lat},${a.lng}`)+">"+b.shop_id;
+  if(legCache.has(key)) return legCache.get(key);
+  const A=a.cor,B=b.cor,DET=ROUTE_DETOUR;
+  const surf=(p,q)=>({type:"surface",ll:[[p.lat,p.lng],[q.lat,q.lng]]});
+  const und=(c,t1,t2)=>({type:"under",ll:corridorSlice(c,t1,t2)});
+  let r;
+  if(A&&B&&A.c===B.c){
+    r={m:Math.abs(A.t-B.t),parts:[und(A.c,A.t,B.t)]};
+  }else if(A&&B){                       // 兩個不同地下街：先上地面再下去
+    let best=null;
+    for(const e1 of A.c.street)for(const e2 of B.c.street){
+      const m=Math.abs(A.t-e1.d)+haversine(e1,e2)*DET+Math.abs(e2.d-B.t);
+      if(!best||m<best.m) best={m,e1,e2};
+    }
+    r={m:best.m,exitOut:best.e1,enter:best.e2,parts:[und(A.c,A.t,best.e1.d),surf(best.e1,best.e2),und(B.c,best.e2.d,B.t)]};
+  }else if(A){                          // 從地下街走到地面的店
+    const e=A.c.street.reduce((x,y)=>Math.abs(A.t-y.d)+haversine(y,b)*DET<Math.abs(A.t-x.d)+haversine(x,b)*DET?y:x);
+    r={m:Math.abs(A.t-e.d)+haversine(e,b)*DET,exitOut:e,parts:[und(A.c,A.t,e.d),surf(e,b)]};
+  }else if(B){                          // 從地面走進地下街的店
+    const e=B.c.street.reduce((x,y)=>haversine(a,y)*DET+Math.abs(y.d-B.t)<haversine(a,x)*DET+Math.abs(x.d-B.t)?y:x);
+    r={m:haversine(a,e)*DET+Math.abs(e.d-B.t),enter:e,parts:[surf(a,e),und(B.c,e.d,B.t)]};
+  }else{
+    r={m:haversine(a,b)*DET,parts:[surf(a,b)]};
+  }
+  legCache.set(key,r);
+  return r;
+}
+/* 路線長度（估算步行公尺數）：有設定位置時從「我的位置」算起 */
+function pathLen(order,from=me){
+  let t=0,prev=from;
+  for(const s of order){if(prev)t+=leg(prev,s).m;prev=s;}
+  return t;
+}
+/* 幫我排最順路線：最近鄰居法排出初步順序，再用 2-opt 反轉片段去掉交叉 */
+function optimizeTour(){
+  legCache=new Map();
+  const stops=tourStops(); if(stops.length<2) return;
+  const starts=me?[null]:stops.map((_,i)=>i);   // 沒有位置時，每一站都試試當起點
+  let best=null;
+  for(const st of starts){
+    const rest=[...stops],order=[];
+    let cur=me;
+    if(st!=null){cur=rest.splice(st,1)[0];order.push(cur);}
+    while(rest.length){
+      let bi=0,bd=Infinity;
+      rest.forEach((s,i)=>{const d=leg(cur,s).m;if(d<bd){bd=d;bi=i;}});
+      cur=rest.splice(bi,1)[0];order.push(cur);
+    }
+    for(let improved=true;improved;){
+      improved=false;
+      for(let i=0;i<order.length-1;i++)for(let j=i+1;j<order.length;j++){
+        const cand=[...order.slice(0,i),...order.slice(i,j+1).reverse(),...order.slice(j+1)];
+        if(pathLen(cand)<pathLen(order)-0.5){order.splice(0,order.length,...cand);improved=true;}
+      }
+    }
+    if(!best||pathLen(order)<pathLen(best)) best=order;
+  }
+  setTour(best.map(s=>s.shop_id));
+  map.fitBounds(L.latLngBounds([...(me?[[me.lat,me.lng]]:[]),...best.map(s=>[s.lat,s.lng])]).pad(.2),{paddingBottomRight:[0,window.innerWidth<900?200:0],maxZoom:17});
+}
+
+/* 行程：拆成「地面（Google 地圖導航）」和「地下街（文字指引）」交錯的步驟 */
+function itinerary(stops){
+  const steps=[];
+  let run=null,under=null,prev=me;
+  const exitPt=e=>({q:`${e.lat},${e.lng}`,label:`${e.exit.exit_id} 出口`});
+  const stopPt=(s,i)=>({q:s.dest?.q||`${s.lat},${s.lng}`,label:s.name,n:i+1});
+  const closeRun=()=>{if(run&&run.pts.length) steps.push({type:"nav",...run});run=null;};
+  const toward=(c,t1,t2)=>`往 ${(t2>=t1?c.pts[c.pts.length-1]:c.pts[0]).exit.exit_id} 方向`;
+  const move=(c,t1,t2,tail)=>{const m=Math.abs(t2-t1);return (m<15?"就在附近":`${toward(c,t1,t2)}走約 ${fmtDist(m)}`)+" → "+tail;};
+  const stopTail=(s,i)=>`<span class="num-s">${i+1}</span>${esc(s.name)}${s.shop_number?`（店號 ${esc(s.shop_number)}）`:""}`;
+  const enterUnder=(e,c)=>{
+    (run??={origin:null,pts:[]}).pts.push(exitPt(e)); closeRun();
+    under={type:"under",lines:[`從 <b>${e.exit.exit_id}</b> 出口進入${esc(c.name)}`]};
+  };
+  stops.forEach((s,i)=>{
+    if(!prev){                           // 沒有設定位置時的第一站
+      if(s.cor){const e=nearestExit(s.cor);enterUnder(e,s.cor.c);under.lines.push(move(s.cor.c,e.d,s.cor.t,stopTail(s,i)));}
+      else run={origin:null,pts:[stopPt(s,i)]};
+      prev=s;return;
+    }
+    const L=leg(prev,s);
+    if(L.exitOut){
+      under.lines.push(move(prev.cor.c,prev.cor.t,L.exitOut.d,`從 <b>${L.exitOut.exit.exit_id}</b> 出口回到地面`));
+      steps.push(under);under=null;
+      run={origin:exitPt(L.exitOut),pts:[]};
+    }
+    if(L.enter){enterUnder(L.enter,s.cor.c);under.lines.push(move(s.cor.c,L.enter.d,s.cor.t,stopTail(s,i)));}
+    else if(s.cor) under.lines.push(move(s.cor.c,prev.cor.t,s.cor.t,stopTail(s,i)));
+    else (run??={origin:null,pts:[]}).pts.push(stopPt(s,i));
+    prev=s;
+  });
+  closeRun(); if(under) steps.push(under);
+  return steps;
+}
+/* 一段地面路線 → Google 地圖連結；同一個目的地連續出現時合併；點太多時分段（下一段從上一段的終點出發） */
+function navLinks(run){
+  const pts=[];
+  run.pts.forEach(p=>{const last=pts[pts.length-1];if(!last||last.q!==p.q) pts.push(p);});
+  const links=[];
+  for(let i=0;i<pts.length;i+=NAV_MAX_STOPS){
+    const chunk=pts.slice(i,i+NAV_MAX_STOPS),dest=chunk[chunk.length-1],way=chunk.slice(0,-1);
+    const origin=i?pts[i-1]:run.origin;                  // 沒有起點＝從使用者目前位置出發
+    let url=`https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${enc(dest.q)}`;
+    if(origin) url+=`&origin=${enc(origin.q)}`;
+    if(way.length) url+=`&waypoints=${way.map(p=>enc(p.q)).join("%7C")}`;
+    links.push(url);
+  }
+  return links;
+}
+function drawTour(){
+  legCache=new Map();
+  const stops=tourStops();
+
+  /* 地圖：地面＝粉紅虛線、地下街＝紫色實線，並標出進出的出口 */
+  tourLayer.clearLayers();
+  const usedExits=new Set();
+  const drawPart=(p,faint)=>L.polyline(p.ll,p.type==="under"
+    ?{color:ROUTE_UNDER_COLOR,weight:5,opacity:.85,lineCap:"round",interactive:false}
+    :{color:ROUTE_COLOR,weight:4,opacity:faint?.55:.9,dashArray:"10 8",lineCap:"round",interactive:false}).addTo(tourLayer);
+  let prev=me;
+  stops.forEach(s=>{
+    if(prev){const L=leg(prev,s);L.parts.forEach(p=>drawPart(p,prev===me));[L.enter,L.exitOut].forEach(e=>e&&usedExits.add(e));}
+    else if(s.cor){const e=nearestExit(s.cor);usedExits.add(e);drawPart({type:"under",ll:corridorSlice(s.cor.c,e.d,s.cor.t)});}
+    prev=s;
+  });
+  usedExits.forEach(e=>L.marker([e.lat,e.lng],{interactive:false,keyboard:false,zIndexOffset:-500,
+    icon:L.divIcon({className:"",iconSize:[0,0],html:`<span class="exit-tag">${esc(e.exit.exit_id)}</span>`})}).addTo(tourLayer));
+  markers.forEach(m=>m.marker.setIcon(makeIcon(m.shops)));
+
+  /* 面板 */
+  document.getElementById("tourCount").textContent=stops.length||"";
+  const len=pathLen(stops), mins=Math.max(1,Math.round(len/WALK_M_PER_MIN));
+  if(tab==="tour"){
+    document.getElementById("listTitle").textContent=`我的巡禮（${stops.length} 站）`;
+    document.getElementById("listHint").textContent=stops.length?(me?"從我的位置出發":"依加入順序"):"";
+  }
+  document.getElementById("tourSum").innerHTML=stops.length
+    ?`<b>${stops.length} 站・約 ${fmtDist(len)}・步行約 ${mins} 分</b>（估算${me?"，含從我的位置走到第 1 站":""}）`
+    :"還沒有加入店家。點地圖上的店家按「＋ 加入巡禮」，或在「店家」清單按右邊的 ＋。";
+  document.getElementById("tourList").innerHTML=stops.map((s,i)=>{
+    const p=i?stops[i-1]:me;
+    const d=p?`${i?"距上一站":"距我的位置"}約 ${fmtDist(leg(p,s).m)}`:"";
+    return `<li class="stop">
+      <span class="num">${i+1}</span>
+      <button class="stop-name" type="button" data-id="${esc(s.shop_id)}"><b>${esc(s.name)}</b><span>${esc([whereText(s),d].filter(Boolean).join("・"))}</span></button>
+      <span class="stop-ops">
+        <button type="button" data-op="up" data-i="${i}" aria-label="往前移：${esc(s.name)}" ${i===0?"disabled":""}>↑</button>
+        <button type="button" data-op="down" data-i="${i}" aria-label="往後移：${esc(s.name)}" ${i===stops.length-1?"disabled":""}>↓</button>
+        <button type="button" data-op="del" data-i="${i}" aria-label="移除：${esc(s.name)}">✕</button>
+      </span></li>`;
+  }).join("");
+  document.getElementById("tourPresets").innerHTML=TOUR_PRESETS.map((p,i)=>{
+    const all=presetShops(p), left=all.filter(s=>!tour.includes(s.shop_id)).length;
+    if(!all.length) return "";
+    return `<button class="preset" type="button" data-preset="${i}" ${left?"":"disabled"}>${left?"＋ ":"✓ "}${esc(p.label)}<small>${left
+      ?(left===all.length?`一次加入 ${all.length} 間店，沿地下街順序排好`:`再加入其餘 ${left} 間店`)
+      :`${all.length} 間店都已加入`}</small></button>`;
+  }).join("");
+  document.getElementById("tourOptimize").disabled=stops.length<(me?2:3);
+  document.getElementById("tourClear").disabled=!stops.length;
+
+  /* 怎麼走 */
+  const steps=stops.length?itinerary(stops):[];
+  let split=false;
+  document.getElementById("tourStepsTitle").hidden=!steps.length;
+  document.getElementById("tourSteps").innerHTML=steps.map(st=>{
+    if(st.type==="under") return `<li class="itin under"><span class="itin-k">地下街</span><div>${st.lines.join("<br>")}</div></li>`;
+    const links=navLinks(st); if(links.length>1) split=true;
+    const from=st.origin?st.origin.label:(me?"我的位置":"目前位置");
+    const route=[esc(from),...st.pts.map(p=>p.n?`<span class="num-s">${p.n}</span>${esc(p.label)}`:esc(p.label))].join(" → ");
+    const btns=links.map((u,k)=>`<a class="go" target="_blank" rel="noopener" href="${esc(u)}">${links.length>1?`Google 地圖第 ${k+1} 段`:"Google 地圖導航"}</a>`).join("");
+    return `<li class="itin"><span class="itin-k">地面</span><div>${route}<div class="itin-btns">${btns}</div></div></li>`;
+  }).join("");
+  const estimated=stops.some(s=>s.cor?.c.estimated);
+  document.getElementById("tourNote").textContent=[
+    split?"站數較多的路段，Google 地圖會分成幾段導航，走完一段再按下一段。":"",
+    estimated?"地下街出口位置多為估算，距離與方向僅供參考。":""
+  ].join("");
+}
+document.getElementById("tourList").addEventListener("click",e=>{
+  const op=e.target.closest("[data-op]");
+  if(op){
+    const ids=tourStops().map(s=>s.shop_id), i=+op.dataset.i;
+    if(op.dataset.op==="del") ids.splice(i,1);
+    else{const j=op.dataset.op==="up"?i-1:i+1;[ids[i],ids[j]]=[ids[j],ids[i]];}
+    setTour(ids);
+    return;
+  }
+  const n=e.target.closest(".stop-name");
+  if(n) focusShop(shops.find(s=>s.shop_id===n.dataset.id));
+});
+document.getElementById("tourOptimize").addEventListener("click",optimizeTour);
+
+/* 預設模板：該區域所有有位置的店家，沿走廊（沒有走廊時由西到東）排序 */
+function presetShops(p){
+  return shops.filter(s=>s.area_id===p.area_id&&s.lat!=null)
+    .sort((a,b)=>a.cor&&b.cor?a.cor.t-b.cor.t:a.lng-b.lng);
+}
+function applyPreset(p){
+  let list=presetShops(p).filter(s=>!tour.includes(s.shop_id));
+  if(!list.length) return;
+  /* 從離「起點」比較近的那一端開始走：起點＝目前巡禮的最後一站，或我的位置；
+     都沒有時從台北車站那一端（走廊東端）開始 */
+  const last=tourStops().slice(-1)[0], from=last||me;
+  const first=list[0], end=list[list.length-1];
+  const reverse=from?leg(from,end).m<leg(from,first).m:true;
+  if(reverse) list.reverse();
+  setTour([...tour,...list.map(s=>s.shop_id)]);
+  const pts=tourStops().map(s=>[s.lat,s.lng]);
+  map.fitBounds(L.latLngBounds(pts).pad(.2),{paddingBottomRight:[0,window.innerWidth<900?200:0],maxZoom:18});
+}
+document.getElementById("tourPresets").addEventListener("click",e=>{
+  const b=e.target.closest("[data-preset]"); if(b) applyPreset(TOUR_PRESETS[+b.dataset.preset]);
+});
+document.getElementById("tourClear").addEventListener("click",()=>{if(confirm("確定要清空巡禮路線嗎？")) setTour([]);});
+
+/* 分頁切換 */
+function setTab(t){
+  tab=t;
+  document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));
+  document.getElementById("list").hidden=t!=="shops";
+  document.getElementById("tourPanel").hidden=t!=="tour";
+  setSheet(true);
+  drawList();drawTour();
+}
+document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b) setTab(b.dataset.tab);});
+
+function refresh(){drawChips();drawMarkers();drawList();drawTour();}
+
+loadData().then(d=>{
+  build(d);
+  try{(JSON.parse(localStorage.getItem("otaku-filter"))||[]).forEach(id=>catMap[id]&&selected.add(id));}catch{}
+  try{tour=(JSON.parse(localStorage.getItem("otaku-tour"))||[]).filter(id=>shops.some(s=>s.shop_id===id&&s.lat!=null));}catch{}
+  drawAreas();
+  refresh();
+  const pts=visible().map(s=>[s.lat,s.lng]);
+  if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(.15),{paddingBottomRight:[0,window.innerWidth<900?200:0]});
+  const noCoord=d.shops.filter(s=>s.status!=="closed").length-shops.filter(s=>s.lat!=null).length;
+  if(noCoord>0) status(`有 ${noCoord} 間店還沒有座標（店家或出口座標未填），暫時不會顯示。`);
+});
+</script>
+</body>
+</html>

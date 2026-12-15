@@ -1,0 +1,5 @@
+# 不上傳到 GitHub 的檔案：資料庫、CSV、Excel 暫存檔、測試檔
+*.xlsx
+*.csv
+~$*
+_test*
