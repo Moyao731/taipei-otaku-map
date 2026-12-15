@@ -6,6 +6,8 @@
 <title>台北宅地圖</title>
 <meta name="robots" content="noindex, nofollow"><!-- 測試階段：請搜尋引擎不要收錄 -->
 <meta name="theme-color" content="#7E5F9C">
+<meta name="application-name" content="台北宅地圖">
+<meta name="apple-mobile-web-app-title" content="台北宅地圖">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -56,9 +58,13 @@ main{flex:1;position:relative;min-height:0}
 .presets button{border:1.5px solid var(--purple-ink);background:var(--paper);border-radius:10px;padding:5px 10px;font-size:12px}
 
 /* 店家清單 */
-#sheet{position:absolute;left:0;right:0;bottom:0;z-index:460;background:var(--paper);border-top:2px solid var(--purple-ink);border-radius:18px 18px 0 0;max-height:46%;display:flex;flex-direction:column;transition:max-height .25s ease}
-#sheet.collapsed{max-height:64px}
-.handle{border:0;background:none;padding:8px max(16px,env(safe-area-inset-left)) 6px;display:flex;align-items:center;gap:8px;width:100%;text-align:left}
+/* 手機：高度由程式控制，可上下拖曳（收起／一半／拉到頂端） */
+#sheet{position:absolute;left:0;right:0;bottom:0;z-index:460;background:var(--paper);border-top:2px solid var(--purple-ink);border-radius:18px 18px 0 0;height:46%;display:flex;flex-direction:column;transition:height .25s ease}
+#sheet.dragging{transition:none}
+#sheet.full{border-radius:0}
+#list,#tourPanel{flex:1;min-height:0}
+.handle,.tabs{touch-action:none}
+.handle{border:0;background:none;padding:12px max(16px,env(safe-area-inset-left)) 8px;display:flex;align-items:center;gap:8px;width:100%;text-align:left;flex:none}
 .handle::before{content:"";position:absolute;left:50%;top:6px;width:36px;height:4px;border-radius:2px;background:var(--line);transform:translateX(-50%)}
 .handle h2{margin:6px 0 0;font-size:15px;flex:1}
 .handle span{font-size:12px;color:var(--muted);margin-top:6px}
@@ -161,10 +167,28 @@ main{flex:1;position:relative;min-height:0}
 /* 地圖圖標左上角的巡禮順序 */
 .pin-tour{position:absolute;left:-10px;top:-8px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--you);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;border:2px solid #fff;white-space:nowrap}
 
+/* 上方橫幅收起後，地圖上方的「展開」按鈕 */
+.headbtn{border:0;background:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;padding:0;flex:none;color:var(--muted)}
+.headbtn:hover{background:var(--mist)}
+.headbtn svg,.showhead svg{width:18px;height:18px}
+.showhead{display:none;position:absolute;z-index:470;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);align-items:center;gap:4px;border:2px solid var(--purple-ink);background:var(--paper);color:var(--purple);border-radius:999px;padding:6px 10px 6px 14px;font-size:14px;font-weight:700;box-shadow:0 2px 0 var(--purple-ink);white-space:nowrap}
+body.head-hidden header{display:none}
+body.head-hidden .showhead{display:flex}
+
+/* 自訂確認視窗（標題顯示「台北宅地圖」，不顯示網址） */
+.modal{position:fixed;inset:0;z-index:2000;background:rgba(74,56,102,.45);display:grid;place-items:center;padding:24px}
+.modal[hidden]{display:none}
+.modal-box{background:var(--paper);border:2px solid var(--purple-ink);border-radius:18px;box-shadow:0 3px 0 var(--purple-ink);padding:20px;width:min(340px,100%)}
+.modal-box h2{margin:0 0 8px;font-size:17px;color:var(--purple)}
+.modal-box p{margin:0 0 18px;font-size:15px;line-height:1.6}
+.modal-btns{display:flex;justify-content:flex-end;gap:8px}
+.modal-btns button{border:2px solid var(--purple-ink);background:var(--paper);border-radius:999px;padding:8px 18px;font-size:14px;font-weight:500;min-height:44px}
+.modal-btns .primary{background:var(--you);border-color:var(--you);color:#fff}
+
 @media (prefers-reduced-motion:reduce){#sheet{transition:none}}
 @media (min-width:900px){
-  #sheet{left:16px;right:auto;bottom:16px;top:16px;width:340px;max-height:none;border:2px solid var(--purple-ink);border-radius:18px;box-shadow:0 3px 0 var(--purple-ink)}
-  #sheet.collapsed{max-height:none}
+  #sheet,#sheet.full{left:16px;right:auto;bottom:16px;top:16px;width:340px;height:auto;border:2px solid var(--purple-ink);border-radius:18px;box-shadow:0 3px 0 var(--purple-ink)}
+  .handle,.tabs{touch-action:auto}
   .handle::before{display:none}
 }
 </style>
@@ -174,12 +198,14 @@ main{flex:1;position:relative;min-height:0}
   <div class="top">
     <h1>台北宅地圖<small>宅店巡禮</small></h1>
     <button class="locbtn" id="locate" type="button"><span class="dot"></span><span id="locLabel">定位我的位置</span></button>
+    <button class="headbtn" id="hideHead" type="button" aria-label="收起上方橫幅" title="收起"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
   </div>
   <div class="chips" id="chips" role="group" aria-label="店家類型篩選"></div>
   <div class="status" id="status"></div>
 </header>
 <main>
   <div id="map" role="application" aria-label="店家地圖"></div>
+  <button class="showhead" id="showHead" type="button" aria-label="展開上方橫幅">台北宅地圖<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
   <div class="presets" id="presets" hidden>
     <div class="tip">無法取得定位。請直接點地圖設定你的位置，或選一個地點：</div>
     <button type="button" data-lat="25.0478" data-lng="121.5170">台北車站</button>
@@ -207,6 +233,13 @@ main{flex:1;position:relative;min-height:0}
     </div>
   </section>
 </main>
+<div class="modal" id="modal" hidden>
+  <div class="modal-box" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalMsg">
+    <h2 id="modalTitle">台北宅地圖</h2>
+    <p id="modalMsg"></p>
+    <div class="modal-btns"><button type="button" data-v="0">取消</button><button type="button" data-v="1" class="primary">確定</button></div>
+  </div>
+</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -459,12 +492,17 @@ const OSM_ATTR='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStr
 const syncZoomClass=()=>map.getContainer().classList.toggle("zoom-far",map.getZoom()<AREA_LABEL_MIN_ZOOM);
 map.on("zoomend",syncZoomClass);syncZoomClass();
 
-/* 大樓／地下街範圍圓圈與名稱（西門町這類街區不畫） */
+/* 大樓／地下街範圍圓圈與名稱（西門町這類街區不畫）
+   有選分類時，只畫裡面有該分類店家的範圍 */
+const areaLayer=L.layerGroup().addTo(map);
 function drawAreas(){
+  areaLayer.clearLayers();
+  const vis=new Set(visible());
   Object.values(areaMap).forEach(a=>{
     if(a.location_type==="street"||isFalse(a.show_circle)) return;
     /* 店家所在區域，或 circle_area 指向這個區域的子區域（例如信義 A11、att 都畫在「信義商圈」大圓圈裡） */
     const inArea=s=>s.area_id===a.area_id||areaMap[s.area_id]?.circle_area===a.area_id;
+    if(selected.size&&!shops.some(s=>inArea(s)&&vis.has(s))) return;
     const pts=[...new Map(shops.filter(s=>inArea(s)&&s.lat!=null)
       .map(s=>[s.lat.toFixed(5)+","+s.lng.toFixed(5),{lat:s.lat,lng:s.lng}])).values()];
     let lat=num(a.center_lat),lng=num(a.center_lng);
@@ -473,9 +511,9 @@ function drawAreas(){
     const c={lat,lng};
     const r=num(a.radius_m)??Math.max(50,Math.max(0,...pts.map(p=>haversine(c,p)))+40);
     const col=a.circle_color||AREA_CIRCLE_DEFAULT;
-    L.circle([lat,lng],{radius:r,stroke:false,fillColor:col,fillOpacity:AREA_CIRCLE_OPACITY,interactive:false}).addTo(map);
+    L.circle([lat,lng],{radius:r,stroke:false,fillColor:col,fillOpacity:AREA_CIRCLE_OPACITY,interactive:false}).addTo(areaLayer);
     L.marker([lat,lng],{interactive:false,keyboard:false,zIndexOffset:-1000,
-      icon:L.divIcon({className:"",iconSize:[0,0],html:`<span class="area-label">${esc(a.name_zh)}</span>`})}).addTo(map);
+      icon:L.divIcon({className:"",iconSize:[0,0],html:`<span class="area-label">${esc(a.name_zh)}</span>`})}).addTo(areaLayer);
   });
 }
 
@@ -579,6 +617,7 @@ document.getElementById("chips").addEventListener("click",e=>{
   if(!id) selected.clear(); else selected.has(id)?selected.delete(id):selected.add(id);
   try{localStorage.setItem("otaku-filter",JSON.stringify([...selected]));}catch{}
   refresh();
+  fitVisible();
 });
 
 /* ---------- 定位 ---------- */
@@ -591,7 +630,7 @@ function setMe(lat,lng,source){
   status(source==="gps"?"使用 GPS 定位。":"使用你在地圖上選的位置。<b>點地圖可重新設定。</b>");
   refresh();
   const near=visible().map(s=>[s.lat,s.lng]).sort((a,b)=>haversine(me,{lat:a[0],lng:a[1]})-haversine(me,{lat:b[0],lng:b[1]})).slice(0,3);
-  map.fitBounds(L.latLngBounds([[lat,lng],...near]).pad(.3),{paddingBottomRight:[0,window.innerWidth<900?200:0],maxZoom:17});
+  map.fitBounds(L.latLngBounds([[lat,lng],...near]).pad(.3),{paddingBottomRight:[0,bottomPad()],maxZoom:17});
 }
 function status(h){document.getElementById("status").innerHTML=h;}
 function enterPickMode(msg){
@@ -613,12 +652,94 @@ document.getElementById("presets").addEventListener("click",e=>{
 });
 map.on("click",e=>{if(pickMode){setMe(e.latlng.lat,e.latlng.lng,"manual");document.getElementById("presets").hidden=true;}});
 
-/* ---------- 清單收合 ---------- */
-function setSheet(open){
-  document.getElementById("sheet").classList.toggle("collapsed",!open);
-  document.getElementById("handle").setAttribute("aria-expanded",open);
+/* ---------- 下方面板：手機上下拖曳（收起／一半／拉到頂端） ---------- */
+const sheet=document.getElementById("sheet"), handle=document.getElementById("handle");
+const isWide=()=>window.innerWidth>=900;
+const SHEET_MID=0.46;   // 一半的高度：佔地圖區的比例
+const snaps=()=>{const H=sheet.parentElement.clientHeight;return [handle.offsetHeight+4,Math.round(H*SHEET_MID),H];};
+function setSheetH(h,anim=true){
+  if(isWide()){sheet.style.height="";sheet.classList.remove("collapsed","full");return;}
+  const [lo,,hi]=snaps(), v=Math.max(lo,Math.min(hi,h));
+  sheet.classList.toggle("dragging",!anim);
+  sheet.style.height=v+"px";
+  sheet.classList.toggle("collapsed",v<=lo+1);
+  sheet.classList.toggle("full",v>=hi-1);
+  handle.setAttribute("aria-expanded",v>lo+1);
 }
-document.getElementById("handle").addEventListener("click",()=>setSheet(document.getElementById("sheet").classList.contains("collapsed")));
+/* 地圖縮放時，下方要留給面板的空間 */
+const bottomPad=()=>isWide()?0:Math.min(sheet.offsetHeight,sheet.parentElement.clientHeight*.6);
+function setSheet(open){
+  const s=snaps();
+  if(!open) setSheetH(s[0]); else if(sheet.classList.contains("collapsed")) setSheetH(s[1]);
+}
+let drag=null, dragEnd=0;
+sheet.addEventListener("pointerdown",e=>{
+  if(isWide()||!e.target.closest("#handle,.tabs")) return;
+  drag={id:e.pointerId,y:e.clientY,h:sheet.offsetHeight,last:e.clientY,t:performance.now(),v:0,moved:false};
+});
+sheet.addEventListener("pointermove",e=>{
+  if(!drag||e.pointerId!==drag.id) return;
+  const dy=e.clientY-drag.y;
+  if(!drag.moved){ if(Math.abs(dy)<6) return; drag.moved=true; try{sheet.setPointerCapture(e.pointerId);}catch{} }
+  const now=performance.now(); drag.v=(e.clientY-drag.last)/Math.max(1,now-drag.t); drag.last=e.clientY; drag.t=now;
+  setSheetH(drag.h-dy,false);
+});
+const endDrag=e=>{
+  if(!drag||e.pointerId!==drag.id) return;
+  const d=drag; drag=null; if(!d.moved) return;
+  dragEnd=Date.now();
+  const s=snaps(), cur=sheet.offsetHeight;
+  /* 快速滑動：往滑的方向跳下一段；慢慢拖：停在最近的一段 */
+  const target=Math.abs(d.v)>0.4
+    ?(d.v<0?(s.find(x=>x>cur+1)??s[2]):([...s].reverse().find(x=>x<cur-1)??s[0]))
+    :s.reduce((a,b)=>Math.abs(b-cur)<Math.abs(a-cur)?b:a);
+  setSheetH(target);
+};
+sheet.addEventListener("pointerup",endDrag);
+sheet.addEventListener("pointercancel",endDrag);
+/* 拖曳後放開不要觸發按鈕點擊 */
+sheet.addEventListener("click",e=>{if(Date.now()-dragEnd<300){e.stopPropagation();e.preventDefault();}},true);
+handle.addEventListener("click",()=>setSheet(sheet.classList.contains("collapsed")));
+/* 畫面大小改變時，保持在原本那一段 */
+window.addEventListener("resize",()=>{
+  const s=snaps();
+  setSheetH(sheet.classList.contains("full")?s[2]:sheet.classList.contains("collapsed")?s[0]:Math.min(sheet.offsetHeight,s[2]));
+});
+setSheetH(snaps()[1]);
+
+/* ---------- 上方橫幅收起／展開 ---------- */
+function setHead(show){
+  document.body.classList.toggle("head-hidden",!show);
+  try{localStorage.setItem("otaku-head",show?"show":"hidden");}catch{}
+  map.invalidateSize();
+  window.dispatchEvent(new Event("resize"));
+}
+document.getElementById("hideHead").addEventListener("click",()=>setHead(false));
+document.getElementById("showHead").addEventListener("click",()=>setHead(true));
+/* 在橫幅上往上滑也可以收起 */
+{
+  let t0=null;
+  const head=document.querySelector("header");
+  head.addEventListener("touchstart",e=>{const p=e.touches[0];t0={x:p.clientX,y:p.clientY};},{passive:true});
+  head.addEventListener("touchend",e=>{
+    if(!t0) return; const p=e.changedTouches[0], dx=p.clientX-t0.x, dy=p.clientY-t0.y; t0=null;
+    if(dy<-40&&Math.abs(dy)>Math.abs(dx)*1.5) setHead(false);
+  });
+}
+try{ if(localStorage.getItem("otaku-head")==="hidden") setHead(false); }catch{}
+
+/* ---------- 確認視窗 ---------- */
+function askConfirm(msg,okText="確定"){
+  const m=document.getElementById("modal"), ok=m.querySelector(".primary");
+  document.getElementById("modalMsg").textContent=msg; ok.textContent=okText;
+  m.hidden=false; ok.focus();
+  return new Promise(res=>{
+    const key=e=>{if(e.key==="Escape") done(false);};
+    const done=v=>{m.hidden=true;m.onclick=null;document.removeEventListener("keydown",key);res(v);};
+    document.addEventListener("keydown",key);
+    m.onclick=e=>{const b=e.target.closest("[data-v]"); if(b) done(b.dataset.v==="1"); else if(e.target===m) done(false);};
+  });
+}
 
 /* ---------- 宅店巡禮 ---------- */
 const tourLayer=L.layerGroup().addTo(map);
@@ -742,7 +863,7 @@ function optimizeTour(){
     if(!best||pathLen(order)<pathLen(best)) best=order;
   }
   setTour(best.map(s=>s.shop_id));
-  map.fitBounds(L.latLngBounds([...(me?[[me.lat,me.lng]]:[]),...best.map(s=>[s.lat,s.lng])]).pad(.2),{paddingBottomRight:[0,window.innerWidth<900?200:0],maxZoom:17});
+  map.fitBounds(L.latLngBounds([...(me?[[me.lat,me.lng]]:[]),...best.map(s=>[s.lat,s.lng])]).pad(.2),{paddingBottomRight:[0,bottomPad()],maxZoom:17});
 }
 
 /* 行程：拆成「地面（Google 地圖導航）」和「地下街（文字指引）」交錯的步驟 */
@@ -894,12 +1015,12 @@ function applyPreset(p){
   if(reverse) list.reverse();
   setTour([...tour,...list.map(s=>s.shop_id)]);
   const pts=tourStops().map(s=>[s.lat,s.lng]);
-  map.fitBounds(L.latLngBounds(pts).pad(.2),{paddingBottomRight:[0,window.innerWidth<900?200:0],maxZoom:18});
+  map.fitBounds(L.latLngBounds(pts).pad(.2),{paddingBottomRight:[0,bottomPad()],maxZoom:18});
 }
 document.getElementById("tourPresets").addEventListener("click",e=>{
   const b=e.target.closest("[data-preset]"); if(b) applyPreset(TOUR_PRESETS[+b.dataset.preset]);
 });
-document.getElementById("tourClear").addEventListener("click",()=>{if(confirm("確定要清空巡禮路線嗎？")) setTour([]);});
+document.getElementById("tourClear").addEventListener("click",()=>askConfirm("確定要清空巡禮路線嗎？","清空").then(ok=>ok&&setTour([])));
 
 /* 分頁切換 */
 function setTab(t){
@@ -912,16 +1033,19 @@ function setTab(t){
 }
 document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b) setTab(b.dataset.tab);});
 
-function refresh(){drawChips();drawMarkers();drawList();drawTour();}
+function refresh(){drawChips();drawAreas();drawMarkers();drawList();drawTour();}
+/* 地圖縮放到看得到目前篩選的所有店家 */
+function fitVisible(){
+  const pts=visible().map(s=>[s.lat,s.lng]);
+  if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(.15),{paddingBottomRight:[0,bottomPad()],maxZoom:17});
+}
 
 loadData().then(d=>{
   build(d);
   try{(JSON.parse(localStorage.getItem("otaku-filter"))||[]).forEach(id=>catMap[id]&&selected.add(id));}catch{}
   try{tour=(JSON.parse(localStorage.getItem("otaku-tour"))||[]).filter(id=>shops.some(s=>s.shop_id===id&&s.lat!=null));}catch{}
-  drawAreas();
   refresh();
-  const pts=visible().map(s=>[s.lat,s.lng]);
-  if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(.15),{paddingBottomRight:[0,window.innerWidth<900?200:0]});
+  fitVisible();
   const noCoord=d.shops.filter(s=>s.status!=="closed").length-shops.filter(s=>s.lat!=null).length;
   if(noCoord>0) status(`有 ${noCoord} 間店還沒有座標（店家或出口座標未填），暫時不會顯示。`);
 });
