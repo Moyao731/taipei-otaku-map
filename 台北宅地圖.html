@@ -8,6 +8,13 @@
 <meta name="theme-color" content="#9584AB">
 <meta name="application-name" content="台北宅地圖">
 <meta name="apple-mobile-web-app-title" content="台北宅地圖">
+<!-- PWA：可以「加到主畫面」安裝成 App -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -1125,6 +1132,11 @@ loadData().then(d=>{
   const noCoord=d.shops.filter(s=>s.status!=="closed").length-shops.filter(s=>s.lat!=null).length;
   if(noCoord>0) status(`有 ${noCoord} 間店還沒有座標（店家或出口座標未填），暫時不會顯示。`);
 });
+
+/* ---------- PWA：註冊 service worker（只在 https 網站上，電腦直接開檔案時不啟用） ---------- */
+if("serviceWorker" in navigator&&location.protocol==="https:"){
+  window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+}
 </script>
 </body>
 </html>
