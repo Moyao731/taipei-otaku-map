@@ -141,6 +141,17 @@ main{flex:1;position:relative;min-height:0}
 .stop-ops{display:flex;gap:4px}
 .stop-ops button{width:28px;height:28px;border-radius:8px;border:1.5px solid var(--line);background:var(--mist);font-size:13px;padding:0}
 .stop-ops button:disabled{opacity:.35;cursor:default}
+/* 出發／結束地點 */
+.tour-opts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;margin:0 0 10px}
+.opt-k{font-size:12px;font-weight:700;color:var(--muted)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{border:1.5px solid var(--line);background:var(--mist);border-radius:999px;padding:5px 11px;font-size:12px;min-height:32px}
+.seg button[aria-checked="true"]{background:var(--purple-ink);border-color:var(--purple-ink);color:#fff}
+.seg .m{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:4px;background:#0070BD;color:#fff;font-size:10px;font-weight:700;margin-right:4px;vertical-align:-2px}
+/* 地圖上的捷運連通口 */
+.mrt-tag{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:3px;background:#fff;color:#0070BD;border:2px solid #0070BD;font-size:11px;font-weight:700;padding:1px 6px 1px 2px;border-radius:8px;white-space:nowrap;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.mrt-tag b{display:grid;place-items:center;width:15px;height:15px;border-radius:5px;background:#0070BD;color:#fff;font-size:10px}
+.zoom-far .mrt-tag{display:none}
 .tour-presets{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
 .tour-presets:empty{display:none}
 .preset{border:2px dashed var(--purple);background:var(--mist);color:var(--purple);border-radius:12px;padding:8px 12px;font-size:13px;font-weight:700;text-align:left}
@@ -221,6 +232,10 @@ body.head-hidden .showhead{display:flex}
     <ul id="list"></ul>
     <div id="tourPanel" hidden>
       <p class="tour-sum" id="tourSum"></p>
+      <div class="tour-opts">
+        <span class="opt-k" id="startLbl">出發</span><div class="seg" id="startSeg" role="radiogroup" aria-labelledby="startLbl"></div>
+        <span class="opt-k" id="endLbl">結束</span><div class="seg" id="endSeg" role="radiogroup" aria-labelledby="endLbl"></div>
+      </div>
       <div class="tour-presets" id="tourPresets"></div>
       <ol id="tourList"></ol>
       <div class="tour-actions">
@@ -270,6 +285,12 @@ const NAV_MAX_STOPS = 4;           // 宅店巡禮：Google 地圖每段最多�
    要新增模板就多加一行，例如 {label:"台北地下街 Z區巡禮", area_id:"taipei_mall_Z"} */
 const TOUR_PRESETS = [
   {label: "台北地下街 Y區巡禮", area_id: "taipei_mall_Y"}
+];
+/* 捷運站與地下街的連通口：巡禮可以選「從捷運站出發／逛完回到捷運站」，不用先上地面。
+   exit_id 要對應 exits 表的出口代號；要新增就多加一行 */
+const MRT_STATIONS = [
+  {id: "taipei_main", label: "捷運台北車站", exit_id: "Y2U"},
+  {id: "beimen",      label: "捷運北門站",   exit_id: "Y28"}
 ];
 
 /* ---------- 資料（一筆一行，可直接修改） ----------
@@ -749,6 +770,44 @@ function tourBtnHTML(s){
   const on=tour.includes(s.shop_id);
   return `<button class="tourbtn${on?" on":""}" type="button" data-id="${esc(s.shop_id)}" aria-pressed="${on}">${on?"✓ 已加入巡禮":"＋ 加入巡禮"}</button>`;
 }
+/* 出發／結束地點：startMode＝"me"（我的位置）或捷運站 id；endMode＝""（不指定）或捷運站 id */
+let startMode="me", endMode="";
+try{startMode=localStorage.getItem("otaku-start")||"me";endMode=localStorage.getItem("otaku-end")||"";}catch{}
+/* 捷運站在走廊上的點（和店家一樣有 cor，所以可以直接套用地下街的路線計算） */
+function mrtPoint(id,role){
+  const st=MRT_STATIONS.find(m=>m.id===id), e=st&&exitMap[st.exit_id], c=e&&corridors[e.area_id];
+  if(!e||e.lat==null||!c) return null;
+  const p=c.pts.find(p=>p.exit===e);
+  return {shop_id:`mrt-${role}:${id}`,name:st.label,lat:e.lat,lng:e.lng,cor:{c,t:p.d},mrt:st,role};
+}
+const origin=()=>startMode!=="me"&&mrtPoint(startMode,"start")||me;
+const endPt=()=>endMode&&mrtPoint(endMode,"end")||null;
+/* 實際要走的點：巡禮的店家＋（有設定時）最後回到捷運站 */
+const routeStops=()=>{const s=tourStops(),e=endPt();return s.length&&e?[...s,e]:s;};
+const originName=()=>{const o=origin();return o&&o.mrt?o.name:"我的位置";};
+function drawOpts(){
+  const seg=(cur,opts)=>opts.map(([v,label,m])=>`<button type="button" role="radio" data-v="${esc(v)}" aria-checked="${cur===v}">${m?'<span class="m">M</span>':""}${esc(label)}</button>`).join("");
+  const st=MRT_STATIONS.map(m=>[m.id,m.label.replace(/^捷運/,""),1]);
+  document.getElementById("startSeg").innerHTML=seg(startMode,[["me","我的位置"],...st]);
+  document.getElementById("endSeg").innerHTML=seg(endMode,[["","不指定"],...st]);
+}
+document.getElementById("startSeg").addEventListener("click",e=>{
+  const b=e.target.closest("[data-v]"); if(!b) return;
+  startMode=b.dataset.v; try{localStorage.setItem("otaku-start",startMode);}catch{} drawTour();
+});
+document.getElementById("endSeg").addEventListener("click",e=>{
+  const b=e.target.closest("[data-v]"); if(!b) return;
+  endMode=b.dataset.v; try{localStorage.setItem("otaku-end",endMode);}catch{} drawTour();
+});
+/* 地圖上標出捷運連通口 */
+const mrtLayer=L.layerGroup().addTo(map);
+function drawMrt(){
+  mrtLayer.clearLayers();
+  MRT_STATIONS.forEach(st=>{const e=exitMap[st.exit_id]; if(!e||e.lat==null) return;
+    L.marker([e.lat,e.lng],{interactive:false,keyboard:false,zIndexOffset:-400,
+      icon:L.divIcon({className:"",iconSize:[0,0],html:`<span class="mrt-tag"><b>M</b>${esc(st.label.replace(/^捷運/,""))}・${esc(st.exit_id)}</span>`})}).addTo(mrtLayer);
+  });
+}
 function saveTour(){try{localStorage.setItem("otaku-tour",JSON.stringify(tour));}catch{}}
 function setTour(next){tour=next;saveTour();drawTour();drawList();}
 function toggleTour(id){setTour(tour.includes(id)?tour.filter(x=>x!==id):[...tour,id]);}
@@ -833,20 +892,22 @@ function leg(a,b){
   return r;
 }
 /* 路線長度（估算步行公尺數）：有設定位置時從「我的位置」算起 */
-function pathLen(order,from=me){
+function pathLen(order,from=origin(),to=endPt()){
   let t=0,prev=from;
   for(const s of order){if(prev)t+=leg(prev,s).m;prev=s;}
+  if(to&&prev&&order.length) t+=leg(prev,to).m;
   return t;
 }
 /* 幫我排最順路線：最近鄰居法排出初步順序，再用 2-opt 反轉片段去掉交叉 */
 function optimizeTour(){
   legCache=new Map();
   const stops=tourStops(); if(stops.length<2) return;
-  const starts=me?[null]:stops.map((_,i)=>i);   // 沒有位置時，每一站都試試當起點
+  const o=origin();
+  const starts=o?[null]:stops.map((_,i)=>i);   // 沒有起點時，每一站都試試當起點
   let best=null;
   for(const st of starts){
     const rest=[...stops],order=[];
-    let cur=me;
+    let cur=o;
     if(st!=null){cur=rest.splice(st,1)[0];order.push(cur);}
     while(rest.length){
       let bi=0,bd=Infinity;
@@ -863,19 +924,20 @@ function optimizeTour(){
     if(!best||pathLen(order)<pathLen(best)) best=order;
   }
   setTour(best.map(s=>s.shop_id));
-  map.fitBounds(L.latLngBounds([...(me?[[me.lat,me.lng]]:[]),...best.map(s=>[s.lat,s.lng])]).pad(.2),{paddingBottomRight:[0,bottomPad()],maxZoom:17});
+  map.fitBounds(L.latLngBounds([...(o?[[o.lat,o.lng]]:[]),...best.map(s=>[s.lat,s.lng])]).pad(.2),{paddingBottomRight:[0,bottomPad()],maxZoom:17});
 }
 
 /* 行程：拆成「地面（Google 地圖導航）」和「地下街（文字指引）」交錯的步驟 */
 function itinerary(stops){
   const steps=[];
-  let run=null,under=null,prev=me;
+  let run=null,under=null,prev=origin();
+  if(prev&&prev.mrt) under={type:"under",lines:[`從 <b>${esc(prev.name)}</b> 跟著「台北地下街」指標，由 <b>${esc(prev.mrt.exit_id)}</b> 進入${esc(prev.cor.c.name)}`]};
   const exitPt=e=>({q:`${e.lat},${e.lng}`,label:`${e.exit.exit_id} 出口`});
   const stopPt=(s,i)=>({q:s.dest?.q||`${s.lat},${s.lng}`,label:s.name,n:i+1});
   const closeRun=()=>{if(run&&run.pts.length) steps.push({type:"nav",...run});run=null;};
   const toward=(c,t1,t2)=>`往 ${(t2>=t1?c.pts[c.pts.length-1]:c.pts[0]).exit.exit_id} 方向`;
   const move=(c,t1,t2,tail)=>{const m=Math.abs(t2-t1);return (m<15?"就在附近":`${toward(c,t1,t2)}走約 ${fmtDist(m)}`)+" → "+tail;};
-  const stopTail=(s,i)=>`<span class="num-s">${i+1}</span>${esc(s.name)}${s.shop_number?`（店號 ${esc(s.shop_number)}）`:""}`;
+  const stopTail=(s,i)=>s.mrt?`經 <b>${esc(s.mrt.exit_id)}</b> 回到 <b>${esc(s.name)}</b>`:`<span class="num-s">${i+1}</span>${esc(s.name)}${s.shop_number?`（店號 ${esc(s.shop_number)}）`:""}`;
   const enterUnder=(e,c)=>{
     (run??={origin:null,pts:[]}).pts.push(exitPt(e)); closeRun();
     under={type:"under",lines:[`從 <b>${e.exit.exit_id}</b> 出口進入${esc(c.name)}`]};
@@ -925,8 +987,9 @@ function drawTour(){
   const drawPart=(p,faint)=>L.polyline(p.ll,p.type==="under"
     ?{color:ROUTE_UNDER_COLOR,weight:5,opacity:.85,lineCap:"round",interactive:false}
     :{color:ROUTE_COLOR,weight:4,opacity:faint?.55:.9,dashArray:"10 8",lineCap:"round",interactive:false}).addTo(tourLayer);
-  let prev=me;
-  stops.forEach(s=>{
+  const start=origin(), end=endPt();
+  let prev=start;
+  routeStops().forEach(s=>{
     if(prev){const L=leg(prev,s);L.parts.forEach(p=>drawPart(p,prev===me));[L.enter,L.exitOut].forEach(e=>e&&usedExits.add(e));}
     else if(s.cor){const e=nearestExit(s.cor);usedExits.add(e);drawPart({type:"under",ll:corridorSlice(s.cor.c,e.d,s.cor.t)});}
     prev=s;
@@ -940,14 +1003,16 @@ function drawTour(){
   const len=pathLen(stops), mins=Math.max(1,Math.round(len/WALK_M_PER_MIN));
   if(tab==="tour"){
     document.getElementById("listTitle").textContent=`我的巡禮（${stops.length} 站）`;
-    document.getElementById("listHint").textContent=stops.length?(me?"從我的位置出發":"依加入順序"):"";
+    document.getElementById("listHint").textContent=stops.length?(start?`從${originName()}出發`:"依加入順序"):"";
   }
+  drawOpts();
+  const incl=[start?`含從${originName()}走到第 1 站`:"",end?`走回${end.name}`:""].filter(Boolean).join("、");
   document.getElementById("tourSum").innerHTML=stops.length
-    ?`<b>${stops.length} 站・約 ${fmtDist(len)}・步行約 ${mins} 分</b>（估算${me?"，含從我的位置走到第 1 站":""}）`
+    ?`<b>${stops.length} 站・約 ${fmtDist(len)}・步行約 ${mins} 分</b>（估算${incl?"，"+incl:""}）`
     :"還沒有加入店家。點地圖上的店家按「＋ 加入巡禮」，或在「店家」清單按右邊的 ＋。";
   document.getElementById("tourList").innerHTML=stops.map((s,i)=>{
-    const p=i?stops[i-1]:me;
-    const d=p?`${i?"距上一站":"距我的位置"}約 ${fmtDist(leg(p,s).m)}`:"";
+    const p=i?stops[i-1]:start;
+    const d=p?`${i?"距上一站":"距"+originName()}約 ${fmtDist(leg(p,s).m)}`:"";
     return `<li class="stop">
       <span class="num">${i+1}</span>
       <button class="stop-name" type="button" data-id="${esc(s.shop_id)}"><b>${esc(s.name)}</b><span>${esc([whereText(s),d].filter(Boolean).join("・"))}</span></button>
@@ -964,11 +1029,11 @@ function drawTour(){
       ?(left===all.length?`一次加入 ${all.length} 間店，沿地下街順序排好`:`再加入其餘 ${left} 間店`)
       :`${all.length} 間店都已加入`}</small></button>`;
   }).join("");
-  document.getElementById("tourOptimize").disabled=stops.length<(me?2:3);
+  document.getElementById("tourOptimize").disabled=stops.length<(start?2:3);
   document.getElementById("tourClear").disabled=!stops.length;
 
   /* 怎麼走 */
-  const steps=stops.length?itinerary(stops):[];
+  const steps=stops.length?itinerary(routeStops()):[];
   let split=false;
   document.getElementById("tourStepsTitle").hidden=!steps.length;
   document.getElementById("tourSteps").innerHTML=steps.map(st=>{
@@ -1009,7 +1074,7 @@ function applyPreset(p){
   if(!list.length) return;
   /* 從離「起點」比較近的那一端開始走：起點＝目前巡禮的最後一站，或我的位置；
      都沒有時從台北車站那一端（走廊東端）開始 */
-  const last=tourStops().slice(-1)[0], from=last||me;
+  const last=tourStops().slice(-1)[0], from=last||origin();
   const first=list[0], end=list[list.length-1];
   const reverse=from?leg(from,end).m<leg(from,first).m:true;
   if(reverse) list.reverse();
@@ -1044,6 +1109,7 @@ loadData().then(d=>{
   build(d);
   try{(JSON.parse(localStorage.getItem("otaku-filter"))||[]).forEach(id=>catMap[id]&&selected.add(id));}catch{}
   try{tour=(JSON.parse(localStorage.getItem("otaku-tour"))||[]).filter(id=>shops.some(s=>s.shop_id===id&&s.lat!=null));}catch{}
+  drawMrt();
   refresh();
   fitVisible();
   const noCoord=d.shops.filter(s=>s.status!=="closed").length-shops.filter(s=>s.lat!=null).length;
