@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>台北宅地圖</title>
 <meta name="robots" content="noindex, nofollow"><!-- 測試階段：請搜尋引擎不要收錄 -->
-<meta name="theme-color" content="#7E5F9C">
+<meta name="theme-color" content="#9584AB">
 <meta name="application-name" content="台北宅地圖">
 <meta name="apple-mobile-web-app-title" content="台北宅地圖">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -15,6 +15,7 @@
 /* 版面：上方標題＋篩選列，中間地圖，下方店家清單（手機優先；寬螢幕時清單在左側） */
 :root{
   --lavender:#CBC9F5;   /* 簡報底色 */
+  --band:#9584AB;       /* 上方標題帶 */
   --purple:#7E5F9C;     /* 主色 */
   --purple-ink:#4A3866; /* 深色文字 */
   --paper:#FFFFFF;
@@ -30,12 +31,21 @@ body{font-family:var(--font);color:var(--purple-ink);background:var(--lavender);
 button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible,a:focus-visible{outline:3px solid var(--purple);outline-offset:2px}
 
-header{background:var(--paper);border-bottom:2px solid var(--purple-ink);padding:10px max(16px,env(safe-area-inset-left)) 10px max(16px,env(safe-area-inset-right));padding-top:max(10px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:10px;z-index:500}
-.top{display:flex;align-items:center;gap:10px}
-h1{font-size:20px;margin:0;font-weight:700;color:var(--purple);letter-spacing:.04em;flex:1}
-h1 small{font-size:12px;color:var(--muted);font-weight:500;letter-spacing:0;margin-left:6px}
-.locbtn{border:2px solid var(--purple-ink);background:var(--paper);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px;white-space:nowrap}
-.locbtn.on{background:var(--purple);color:#fff;border-color:var(--purple)}
+/* 上方橫幅：紫色標題帶＋白底分類列 */
+header{background:var(--paper);border-bottom:1px solid var(--line);display:flex;flex-direction:column;z-index:500}
+.top{display:flex;align-items:center;gap:10px;background:var(--band);color:#fff;
+  padding:14px max(20px,env(safe-area-inset-right)) 14px max(20px,env(safe-area-inset-left));padding-top:max(14px,env(safe-area-inset-top))}
+h1{font-size:28px;line-height:1.1;margin:0;font-weight:700;color:#fff;letter-spacing:.04em;flex:1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px}
+h1 small{font-size:19px;color:#fff;font-weight:500;letter-spacing:.02em}
+.chips,.status{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+.chips{padding-top:8px;padding-bottom:8px}
+.status:empty{display:none}
+.status{padding-bottom:8px}
+.locbtn{border:2px solid #fff;background:transparent;color:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.locbtn.on{background:#fff;color:var(--purple-ink);border-color:#fff}
+.top .headbtn{color:#fff}
+.top .headbtn:hover{background:rgba(255,255,255,.18)}
+@media (max-width:600px){h1{font-size:22px}h1 small{font-size:15px}.top{padding-top:max(10px,env(safe-area-inset-top));padding-bottom:10px}}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--you);box-shadow:0 0 0 3px #E8577E33}
 
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
